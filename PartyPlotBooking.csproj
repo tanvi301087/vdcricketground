@@ -5,20 +5,20 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>PartyPlotBooking</RootNamespace>
+    <!-- `dotnet user-secrets set "ConnectionStrings:MongoDb" "..."` keeps the MongoDB password out of the repository. -->
+    <UserSecretsId>partyplotbooking-c898dc78</UserSecretsId>
 
     <!-- React frontend (Vite). Its production build is written to wwwroot. -->
     <SpaRoot>ClientApp\</SpaRoot>
     <DefaultItemExcludes>$(DefaultItemExcludes);$(SpaRoot)node_modules\**;$(SpaRoot)e2e\.results\**</DefaultItemExcludes>
+    <!-- The migration tool and the tests are separate projects in subfolders. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);tools\**;tests\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- Free, open-source (MIT) library used only for "Export to Excel" -->
     <PackageReference Include="ClosedXML" Version="0.102.3" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.11" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="8.0.11">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
+    <PackageReference Include="MongoDB.Driver" Version="3.14.1" />
   </ItemGroup>
 
   <!-- The React source is not part of the .NET build output. -->

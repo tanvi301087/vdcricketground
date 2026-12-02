@@ -1,7 +1,7 @@
 namespace PartyPlotBooking.Models;
 
 /// <summary>
-/// Booking status. Stored in the database as text (e.g. "Confirmed") so it is easy to read in SQL.
+/// Booking status. Stored in the database as text (e.g. "Confirmed") so it is easy to read.
 /// Every status except Cancelled blocks the time slot.
 /// </summary>
 public enum BookingStatus

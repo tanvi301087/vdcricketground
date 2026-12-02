@@ -2,17 +2,36 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Authorization;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PartyPlotBooking.Data;
 using PartyPlotBooking.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Database
-builder.Services.AddDbContext<AppDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+// Database: MongoDB (see docs/MONGODB_MIGRATION_DESIGN.md). The connection string holds a password,
+// so it is set outside the repository: environment variable ConnectionStrings__MongoDb or user secrets.
+var mongoSettings = new MongoDbSettings
+{
+    ConnectionString = builder.Configuration.GetConnectionString("MongoDb") ?? string.Empty,
+    DatabaseName = builder.Configuration["MongoDb:DatabaseName"] is { Length: > 0 } name ? name : "PartyPlotBooking"
+};
+if (string.IsNullOrWhiteSpace(mongoSettings.ConnectionString))
+    throw new InvalidOperationException(
+        "The MongoDB connection string is missing. Set ConnectionStrings:MongoDb, e.g. with the environment variable " +
+        "ConnectionStrings__MongoDb or `dotnet user-secrets set \"ConnectionStrings:MongoDb\" \"mongodb+srv://...\"`.");
+builder.Services.AddSingleton(mongoSettings);
+builder.Services.AddSingleton<MongoDbContext>();
+
+// Keys that sign the login and CSRF cookies are kept in MongoDB, so a restarted server
+// (e.g. a hosted container waking up) still accepts existing logins.
+builder.Services.AddDataProtection().SetApplicationName("PartyPlotBooking");
+builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(sp =>
+    new ConfigureOptions<KeyManagementOptions>(options =>
+        options.XmlRepository = new MongoXmlRepository(sp.GetRequiredService<MongoDbContext>())));
 
 // Business logic (used by the API controllers)
 builder.Services.AddScoped<AuthService>();

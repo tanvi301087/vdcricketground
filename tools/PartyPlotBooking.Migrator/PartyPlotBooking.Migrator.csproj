@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    One-time SQL Server → MongoDB data migration for Party Plot Booking.
+    Reuses the web app's models, BSON mapping and MongoDB schema (validators, indexes),
+    so migrated documents are exactly what the app itself writes.
+    Usage and options: tools/PartyPlotBooking.Migrator/README.md
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>PartyPlotBooking.Migrator</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Build without the React app: the migrator only needs the app's data classes. -->
+    <ProjectReference Include="..\..\PartyPlotBooking.csproj" Properties="SkipReactBuild=true" />
+  </ItemGroup>
+
+</Project>

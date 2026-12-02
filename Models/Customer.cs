@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using MongoDB.Bson.Serialization.Attributes;
 
 namespace PartyPlotBooking.Models;
 
@@ -34,5 +35,14 @@ public class Customer
     [Display(Name = "Modified Date")]
     public DateTime? ModifiedDate { get; set; }
 
+    /// <summary>
+    /// Incremented whenever a booking for this customer is saved (inside the same transaction).
+    /// A customer delete running at the same moment then conflicts, so a booking can never point
+    /// to a deleted customer (replaces the SQL foreign key). Not shown anywhere.
+    /// </summary>
+    public int RowVersion { get; set; }
+
+    /// <summary>Loaded separately for the details page (like EF's Include); never stored in the customer document.</summary>
+    [BsonIgnore]
     public ICollection<Booking> Bookings { get; set; } = new List<Booking>();
 }

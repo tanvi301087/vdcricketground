@@ -1,6 +1,6 @@
 using System.Globalization;
 using ClosedXML.Excel;
-using Microsoft.EntityFrameworkCore;
+using MongoDB.Driver;
 using PartyPlotBooking.Data;
 using PartyPlotBooking.Helpers;
 using PartyPlotBooking.Models;
@@ -11,9 +11,9 @@ namespace PartyPlotBooking.Services;
 /// <summary>Reports (daily, monthly, date-wise, customer-wise, status, payment) and the Excel export.</summary>
 public class ReportService
 {
-    private readonly AppDbContext _db;
+    private readonly MongoDbContext _ctx;
 
-    public ReportService(AppDbContext db) => _db = db;
+    public ReportService(MongoDbContext ctx) => _ctx = ctx;
 
     /// <summary>Builds a report: period rules per report type, filters, totals (cancelled excluded unless filtered to Cancelled) and summaries.</summary>
     public async Task<ReportViewModel> BuildAsync(ReportFilter f)
@@ -52,23 +52,22 @@ public class ReportService
         }
 
         var periodEnd = to.AddDays(1);
-        var query = _db.Bookings.AsNoTracking()
-            .Include(b => b.Customer)
-            // Every event that takes place (even partly) within the period.
-            .Where(b => b.StartDateTime < periodEnd && b.EndDateTime > from);
+        // Every event that takes place (even partly) within the period.
+        var filter = MongoQuery.Overlapping(from, periodEnd);
 
         if (!string.IsNullOrWhiteSpace(f.Customer))
         {
-            var s = f.Customer.Trim();
-            query = query.Where(b => b.Customer!.CustomerName.Contains(s) || b.Customer.MobileNumber.Contains(s));
+            // Customer name/mobile live in "customers": find those ids first (design D2).
+            var customerIds = await _ctx.CustomerIdsMatchingAsync(f.Customer.Trim());
+            filter &= Builders<Booking>.Filter.In(b => b.CustomerId, customerIds);
         }
 
         if (f.Status.HasValue)
-            query = query.Where(b => b.Status == f.Status.Value);
+            filter &= Builders<Booking>.Filter.Eq(b => b.Status, f.Status.Value);
 
-        var rows = await query
-            .OrderBy(b => b.StartDateTime)
-            .ToListAsync();
+        var rows = await _ctx.WithCustomersAsync(await _ctx.Bookings.Find(filter)
+            .SortBy(b => b.StartDateTime).ThenBy(b => b.Id)
+            .ToListAsync());
 
         // Cancelled bookings are excluded from money totals (unless the admin asked for cancelled only).
         var excludeCancelled = f.Status != BookingStatus.Cancelled;

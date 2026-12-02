@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+using MongoDB.Driver;
 using PartyPlotBooking.Data;
 using PartyPlotBooking.Models;
 using PartyPlotBooking.ViewModels;
@@ -12,12 +12,12 @@ namespace PartyPlotBooking.Services;
 /// </summary>
 public class CalendarService
 {
-    private readonly AppDbContext _db;
+    private readonly MongoDbContext _ctx;
     private readonly BookingService _bookingService;
 
-    public CalendarService(AppDbContext db, BookingService bookingService)
+    public CalendarService(MongoDbContext ctx, BookingService bookingService)
     {
-        _db = db;
+        _ctx = ctx;
         _bookingService = bookingService;
     }
 
@@ -44,14 +44,13 @@ public class CalendarService
             AvailableDays = monthDays.Count(d => !d.IsPast && (d.State == DayState.Available || d.State == DayState.Cancelled)),
             MultipleBookingDays = monthDays.Count(d => d.HasMultiple),
             ActiveBookings = monthDays.Sum(d => d.ActiveCount),
-            UpcomingBookings = await _db.Bookings.AsNoTracking()
-                .Include(b => b.Customer)
-                .Where(b => b.EndDateTime > today          // includes events already in progress
-                            && b.Status != BookingStatus.Cancelled
-                            && b.Status != BookingStatus.Completed)
-                .OrderBy(b => b.StartDateTime)
-                .Take(8)
-                .ToListAsync()
+            UpcomingBookings = await _ctx.WithCustomersAsync(await _ctx.Bookings
+                .Find(b => b.EndDateTime > today          // includes events already in progress
+                           && b.Status != BookingStatus.Cancelled
+                           && b.Status != BookingStatus.Completed)
+                .SortBy(b => b.StartDateTime).ThenBy(b => b.Id)
+                .Limit(8)
+                .ToListAsync())
         };
     }
 

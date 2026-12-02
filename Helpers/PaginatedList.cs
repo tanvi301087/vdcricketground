@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+using MongoDB.Driver;
 
 namespace PartyPlotBooking.Helpers;
 
@@ -22,13 +22,16 @@ public class PaginatedList<T> : List<T>
     public int FirstItemNumber => TotalCount == 0 ? 0 : (PageIndex - 1) * PageSize + 1;
     public int LastItemNumber => Math.Min(PageIndex * PageSize, TotalCount);
 
-    public static async Task<PaginatedList<T>> CreateAsync(IQueryable<T> source, int pageIndex, int pageSize)
+    /// <summary>One page of a MongoDB query: counts all matches, then skips to the requested page (clamped to 1..last).</summary>
+    public static async Task<PaginatedList<T>> CreateAsync(IFindFluent<T, T> source, int pageIndex, int pageSize)
     {
-        var count = await source.CountAsync();
-        var totalPages = Math.Max(1, (int)Math.Ceiling(count / (double)pageSize));
-        pageIndex = Math.Clamp(pageIndex, 1, totalPages);
-
-        var items = await source.Skip((pageIndex - 1) * pageSize).Take(pageSize).ToListAsync();
+        var count = (int)await source.CountDocumentsAsync();
+        pageIndex = ClampPage(pageIndex, count, pageSize);
+        var items = await source.Skip((pageIndex - 1) * pageSize).Limit(pageSize).ToListAsync();
         return new PaginatedList<T>(items, count, pageIndex, pageSize);
     }
+
+    /// <summary>Page number limited to the pages that exist (an empty list still has page 1).</summary>
+    public static int ClampPage(int pageIndex, int count, int pageSize) =>
+        Math.Clamp(pageIndex, 1, Math.Max(1, (int)Math.Ceiling(count / (double)pageSize)));
 }

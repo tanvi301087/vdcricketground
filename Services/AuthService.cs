@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
+using MongoDB.Driver;
 using PartyPlotBooking.Data;
 using PartyPlotBooking.Models;
 
@@ -13,10 +13,10 @@ public class AuthService
     /// <summary>Same message for an unknown user or a wrong password (does not reveal which one).</summary>
     public const string InvalidLoginMessage = "Invalid username/email or password.";
 
-    private readonly AppDbContext _db;
+    private readonly MongoDbContext _ctx;
     private readonly PasswordHasher<AdminUser> _hasher = new();
 
-    public AuthService(AppDbContext db) => _db = db;
+    public AuthService(MongoDbContext ctx) => _ctx = ctx;
 
     /// <summary>
     /// Returns the active admin matching the username or email and password, or null.
@@ -25,8 +25,10 @@ public class AuthService
     public async Task<AdminUser?> AuthenticateAsync(string userNameOrEmail, string password)
     {
         var login = userNameOrEmail.Trim();
-        var admin = await _db.AdminUsers
-            .FirstOrDefaultAsync(a => a.IsActive && (a.Username == login || a.Email == login));
+        // Username/email match ignores case: the collection's default collation is case-insensitive, like SQL Server.
+        var admin = await _ctx.AdminUsers
+            .Find(a => a.IsActive && (a.Username == login || a.Email == login))
+            .FirstOrDefaultAsync();
 
         var result = admin == null
             ? PasswordVerificationResult.Failed
@@ -39,7 +41,9 @@ public class AuthService
             admin.PasswordHash = _hasher.HashPassword(admin, password);
 
         admin.LastLoginDate = DateTime.Now;
-        await _db.SaveChangesAsync();
+        await _ctx.AdminUsers.UpdateOneAsync(a => a.Id == admin.Id, Builders<AdminUser>.Update
+            .Set(a => a.LastLoginDate, admin.LastLoginDate)
+            .Set(a => a.PasswordHash, admin.PasswordHash));
         return admin;
     }
 

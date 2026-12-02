@@ -1,5 +1,5 @@
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
+using MongoDB.Bson.Serialization.Attributes;
 
 namespace PartyPlotBooking.Models;
 
@@ -15,6 +15,8 @@ public class Booking
     [Display(Name = "Customer")]
     public int CustomerId { get; set; }
 
+    /// <summary>Loaded separately for display (like EF's Include); never stored inside the booking document.</summary>
+    [BsonIgnore]
     public Customer? Customer { get; set; }
 
     [Required, StringLength(100)]
@@ -29,16 +31,13 @@ public class Booking
     [Display(Name = "Event End")]
     public DateTime EndDateTime { get; set; }
 
-    [Column(TypeName = "decimal(18,2)")]
     [Display(Name = "Total Amount")]
     public decimal TotalAmount { get; set; }
 
-    [Column(TypeName = "decimal(18,2)")]
     [Display(Name = "Advance Amount")]
     public decimal AdvanceAmount { get; set; }
 
     /// <summary>Always TotalAmount - AdvanceAmount (set by the application on every save).</summary>
-    [Column(TypeName = "decimal(18,2)")]
     [Display(Name = "Remaining Amount")]
     public decimal RemainingAmount { get; set; }
 
@@ -54,16 +53,17 @@ public class Booking
     public DateTime? ModifiedDate { get; set; }
 
     // ---- Convenience values for display (not stored; do NOT use inside database queries) ----
+    // Read-only properties are not mapped by the MongoDB driver, and [BsonIgnore] makes that explicit.
 
-    [NotMapped] public DateTime StartDate => StartDateTime.Date;
+    [BsonIgnore] public DateTime StartDate => StartDateTime.Date;
 
     /// <summary>Last calendar day the event occupies (an event ending exactly at midnight ends the day before).</summary>
-    [NotMapped] public DateTime EndDate => EndDateTime.TimeOfDay == TimeSpan.Zero && EndDateTime > StartDateTime
+    [BsonIgnore] public DateTime EndDate => EndDateTime.TimeOfDay == TimeSpan.Zero && EndDateTime > StartDateTime
         ? EndDateTime.Date.AddDays(-1)
         : EndDateTime.Date;
 
-    [NotMapped] public TimeSpan StartTime => StartDateTime.TimeOfDay;
-    [NotMapped] public TimeSpan EndTime => EndDateTime.TimeOfDay;
-    [NotMapped] public bool IsMultiDay => EndDate > StartDate;
-    [NotMapped] public int NumberOfDays => (EndDate - StartDate).Days + 1;
+    [BsonIgnore] public TimeSpan StartTime => StartDateTime.TimeOfDay;
+    [BsonIgnore] public TimeSpan EndTime => EndDateTime.TimeOfDay;
+    [BsonIgnore] public bool IsMultiDay => EndDate > StartDate;
+    [BsonIgnore] public int NumberOfDays => (EndDate - StartDate).Days + 1;
 }
