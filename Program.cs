@@ -81,8 +81,14 @@ app.UseHttpsRedirection();
 // The React build lives in wwwroot. Vite puts content hashes in file names under /assets,
 // so those can be cached for a year; index.html must always be re-checked.
 app.UseDefaultFiles();
+// The installable-app manifest must be served with its own content type.
+var contentTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+contentTypes.Mappings[".webmanifest"] = "application/manifest+json";
+
 app.UseStaticFiles(new StaticFileOptions
 {
+    ContentTypeProvider = contentTypes,
+    // sw.js, index.html and manifest.webmanifest fall under "no-cache" below, so updates are seen.
     OnPrepareResponse = ctx =>
     {
         ctx.Context.Response.Headers.CacheControl =

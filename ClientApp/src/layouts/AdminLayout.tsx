@@ -4,6 +4,7 @@ import { Link, Outlet, useLocation } from 'react-router';
 import { FlashAlert } from '../components/common/Feedback';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { useInstallPrompt } from '../hooks/useInstallPrompt';
 import { usePageTitleValue } from '../context/PageTitleContext';
 import { MENU } from '../routes/menu';
 import { todayIso } from '../utils/dates';
@@ -15,6 +16,7 @@ export function AdminLayout() {
   const confirm = useConfirm();
   const title = usePageTitleValue();
   const location = useLocation();
+  const { canInstall, install } = useInstallPrompt();
   // The mobile menu stays open only on the page where it was opened, so navigating closes it.
   const [openOn, setOpenOn] = useState<string | null>(null);
   const sidebarOpen = openOn === location.pathname;
@@ -78,6 +80,11 @@ export function AdminLayout() {
               <Dropdown.Menu>
                 <Dropdown.ItemText className="small text-muted">Signed in as Admin</Dropdown.ItemText>
                 <Dropdown.Divider />
+                {canInstall && (
+                  <Dropdown.Item as="button" onClick={() => void install()}>
+                    <i className="bi bi-download"></i> Install app
+                  </Dropdown.Item>
+                )}
                 <Dropdown.Item as="button" onClick={() => void logout()}>
                   <i className="bi bi-box-arrow-right"></i> Logout
                 </Dropdown.Item>

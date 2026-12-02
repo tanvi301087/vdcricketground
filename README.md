@@ -92,6 +92,20 @@ ConnectionStrings__DefaultConnection="Server=...;Database=PartyPlotBookingDb;...
 
 Use HTTPS in production. The login cookie is marked Secure automatically on HTTPS requests.
 
+### Installable app (PWA)
+
+The React app is a Progressive Web App. On a phone or computer, open the site over **HTTPS** and choose
+**Install app** in the user menu (Chrome/Edge/Android) or **Share → Add to Home Screen** (iPhone/iPad).
+
+- The app's own files (pages, scripts, styles, icons) are cached, so it opens fast and even offline.
+- **`/api` is never cached.** Bookings, customers and the login always come live from the server; while
+  offline, a bar at the bottom says that data can't be loaded or saved.
+- After a deployment, open apps show **"Update available"**; the admin clicks **Reload** when ready.
+- Icons are in `ClientApp/public/` and drawn from `public/pwa-icon.svg`. The app name, colours and
+  shortcuts are in the `VitePWA({ manifest })` block of `ClientApp/vite.config.ts`.
+- Installation needs HTTPS (or `localhost`); `npm run dev` does not register the service worker, use
+  `npm run build` and `npm run preview` to try it.
+
 ## 5. Database and migrations
 
 The app applies migrations on start-up. To manage them by hand:

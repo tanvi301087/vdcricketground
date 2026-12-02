@@ -182,3 +182,13 @@ body { background: var(--page-bg); font-size: .95rem; }
     a { color: inherit !important; text-decoration: none !important; }
     .pay-box { border: 1px solid #999; }
 }
+
+/* ---------- Installed app (PWA) ---------- */
+.offline-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 1090;
+    padding: .55rem 1rem; text-align: center;
+    background: #1e1b4b; color: #fff; font-size: .9rem;
+    padding-bottom: calc(.55rem + env(safe-area-inset-bottom));
+}
+.offline-bar i { margin-right: .35rem; color: #f472b6; }
+.pwa-toast { z-index: 1095; position: fixed !important; }
