@@ -10,7 +10,8 @@ function booking(partial: Partial<Booking>): Booking {
     id: 1, bookingNumber: 'PPB-2026-0001', customerId: 1, customerName: 'Ramesh Patel', mobileNumber: '9876543210',
     customerEmail: null, eventName: 'Wedding', startDateTime: '2026-12-04T10:00:00', endDateTime: '2026-12-04T14:00:00',
     startDate: '2026-12-04', endDate: '2026-12-04', isMultiDay: false, numberOfDays: 1,
-    totalAmount: 150000, advanceAmount: 50000, remainingAmount: 100000, paymentStatus: 'Partially Paid',
+    totalAmount: 150000, advanceAmount: 50000, receivedAmount: 50000, remainingAmount: 100000, paymentStatus: 'Partially Paid',
+    groundType: 'FullGround', groundTypeText: 'Full Ground', receivedBy: null,
     status: 'Confirmed', notes: null, createdDate: '2026-12-01T10:00:00', modifiedDate: null,
     ...partial,
   };

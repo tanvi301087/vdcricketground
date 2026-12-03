@@ -51,14 +51,16 @@ describe('booking schema', () => {
   const valid: BookingValues = {
     customerId: '1', eventName: 'Wedding', startDate: day, startTime: '10:00', endDate: day, endTime: '14:00',
     totalAmount: '1000', advanceAmount: '0', status: 'Confirmed', notes: '',
+    groundType: 'FullGround', paymentReceivedBy: '', paymentDate: todayIso(), paymentMode: 'Cash', paymentReference: '',
   };
-  const check = (patch: Partial<BookingValues>) => messages(bookingSchema().safeParse({ ...valid, ...patch }));
+  const check = (patch: Partial<BookingValues>, isEdit = false) => messages(bookingSchema(isEdit).safeParse({ ...valid, ...patch }));
 
   it('accepts a valid booking', () => expect(check({})).toEqual({}));
 
   it('requires all fields with the original messages', () => {
-    expect(check({ customerId: '', eventName: ' ', startDate: '', startTime: '', endDate: '', endTime: '', totalAmount: '' })).toEqual({
+    expect(check({ customerId: '', eventName: ' ', startDate: '', startTime: '', endDate: '', endTime: '', totalAmount: '', groundType: '' })).toEqual({
       customerId: 'Please select a customer.',
+      groundType: 'Please select the ground type.',
       eventName: 'Please enter the event name or type.',
       startDate: 'Please select the event start date.',
       startTime: 'Please enter the start time.',
@@ -70,6 +72,13 @@ describe('booking schema', () => {
 
   it('rejects advance greater than total', () => {
     expect(check({ advanceAmount: '2000' }).advanceAmount).toBe('Advance payment cannot be greater than the total amount.');
+  });
+
+  it('needs who received an advance on a new booking, but not when editing', () => {
+    expect(check({ advanceAmount: '500' }).paymentReceivedBy).toBe('Please enter who received the payment.');
+    expect(check({ advanceAmount: '500', paymentReceivedBy: 'Ramesh' })).toEqual({});
+    expect(check({ advanceAmount: '500', paymentReceivedBy: 'Ramesh', paymentMode: 'Cheque' }).paymentMode).toBe('Please select a valid payment mode.');
+    expect(check({ advanceAmount: '500' }, true)).toEqual({});
   });
 
   it('rejects zero total and negative advance', () => {

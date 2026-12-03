@@ -85,7 +85,12 @@ body { background: var(--page-bg); font-size: .95rem; }
 .avatar { width: 52px; height: 52px; border-radius: 50%; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 1.4rem; font-weight: 600; }
 .pay-box { background: #f8f9fb; border: 1px solid #eef0f4; border-radius: .5rem; padding: .6rem; text-align: center; }
 .pay-box small { display: block; color: #6b7280; }
-.pay-box strong { font-size: 1.1rem; }
+.pay-box strong { font-size: 1.1rem; white-space: nowrap; display: block; }
+@media (max-width: 575.98px) {
+    .pay-box { padding: .5rem .25rem; }
+    .pay-box small { font-size: .7rem; }
+    .pay-box strong { font-size: clamp(.72rem, 3.4vw, 1rem); }
+}
 
 /* ---------- Dashboard ---------- */
 .stat-card {
@@ -194,3 +199,6 @@ body { background: var(--page-bg); font-size: .95rem; }
 }
 .offline-bar i { margin-right: .35rem; color: #f472b6; }
 .pwa-toast { z-index: 1095; position: fixed !important; }
+
+/* Ledger: keep the particulars column readable on phones (the table scrolls sideways) */
+.ledger-particulars { min-width: 11rem; }

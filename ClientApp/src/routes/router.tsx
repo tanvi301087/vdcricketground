@@ -68,6 +68,10 @@ const bookingDetails = () => import('../pages/bookings/BookingDetailsPage');
 const calendarMonth = () => import('../pages/calendar/CalendarMonthPage');
 const calendarYear = () => import('../pages/calendar/CalendarYearPage');
 const reports = () => import('../pages/reports/ReportsPage');
+const pendingPayments = () => import('../pages/finance/PendingPaymentsPage');
+const expenses = () => import('../pages/finance/ExpensesPage');
+const ledger = () => import('../pages/finance/LedgerPage');
+const financeReports = () => import('../pages/finance/FinanceReportsPage');
 
 export const router = createBrowserRouter([
   {
@@ -107,6 +111,11 @@ export const router = createBrowserRouter([
 
           { path: 'reports', lazy: page(async () => (await reports()).ReportsPage) },
           { path: 'reports/index', element: <LegacyRedirect to={() => '/reports'} /> },
+
+          { path: 'payments/pending', lazy: page(async () => (await pendingPayments()).PendingPaymentsPage) },
+          { path: 'expenses', lazy: page(async () => (await expenses()).ExpensesPage) },
+          { path: 'ledger', lazy: page(async () => (await ledger()).LedgerPage) },
+          { path: 'finance-reports', lazy: page(async () => (await financeReports()).FinanceReportsPage) },
 
           { path: '*', element: <NotFoundPage /> },
         ],

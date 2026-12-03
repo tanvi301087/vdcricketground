@@ -12,6 +12,13 @@ import { now, parseDate, parseTime } from './_lib/dates.js';
 import { apiNotFound, HttpError, notLoggedIn, Request, Response, validationProblem } from './_lib/http.js';
 import { EXCEL_TYPE, exportExcel, report } from './_lib/reports.js';
 import { calendarDay, calendarMonth, calendarYear, dashboard } from './_lib/views.js';
+import * as payments from './_lib/payments.js';
+import * as expenses from './_lib/expenses.js';
+import { categoryOptions, ledger } from './_lib/ledger.js';
+import * as finance from './_lib/finance-reports.js';
+import { fileName, toExcel, toPdf } from './_lib/finance-export.js';
+import { history } from './_lib/audit.js';
+import { GROUND_TYPES, PAYMENT_MODES, PAYMENT_STATUS, pickKey } from './_lib/model.js';
 
 /** @type {Promise<Buffer> | undefined} */
 let sessionKey;
@@ -32,7 +39,7 @@ export default async function handler(rawReq, rawRes) {
   try {
     const result = await route(req, res);
     if (result === undefined) res.send(204);
-    else if (result && typeof result === 'object' && 'file' in result) res.file(result.file, EXCEL_TYPE, result.fileName);
+    else if (result && typeof result === 'object' && 'file' in result) res.file(result.file, result.contentType ?? EXCEL_TYPE, result.fileName);
     else res.send(200, result);
   } catch (error) {
     if (error instanceof HttpError) {
@@ -78,7 +85,7 @@ async function route(req, res) {
   }
 
   // ---------------- Everything else: logged-in admin only ----------------
-  const known = ['customers', 'bookings', 'dashboard', 'calendar', 'reports'];
+  const known = ['customers', 'bookings', 'dashboard', 'calendar', 'reports', 'payments', 'expenses', 'expense-categories', 'ledger', 'finance-reports', 'finance-options'];
   if (!known.includes(parts[0])) throw apiNotFound();
   requireSession(user);
   if (changes) checkXsrf(req, k, user);
@@ -92,8 +99,12 @@ async function route(req, res) {
   if (is('DELETE', /^\/customers\/\d+$/)) return customers.remove(/** @type {number} */ (id));
 
   // Bookings
+  const who = /** @type {import('./_lib/auth.js').SessionUser} */ (user).username;
+  const ground = () => pickKey(GROUND_TYPES, req.q('groundType'));
+  const payStatus = () => pickKey(PAYMENT_STATUS, req.q('paymentStatus'));
   if (is('GET', /^\/bookings$/)) return bookings.search({
     search: req.q('search'), date: parseDate(req.q('date') ?? ''), status: bookings.parseStatus(req.q('status')), page: int(req.q('page')) ?? 1,
+    groundType: ground(), paymentStatus: payStatus(),
   });
   if (is('GET', /^\/bookings\/availability$/)) return bookings.availability({
     startDate: /** @type {Date} */ (requiredDate(req.q('startDate'))),
@@ -103,13 +114,65 @@ async function route(req, res) {
     excludeId: int(req.q('excludeId')) ?? null,
   });
   if (is('GET', /^\/bookings\/\d+$/)) return bookings.details(/** @type {number} */ (id));
-  if (is('POST', /^\/bookings$/)) return bookings.save(await req.json(), null);
-  if (is('PUT', /^\/bookings\/\d+$/)) return bookings.save(await req.json(), id);
+  if (is('POST', /^\/bookings$/)) return bookings.save(await req.json(), null, who);
+  if (is('PUT', /^\/bookings\/\d+$/)) return bookings.save(await req.json(), id, who);
   if (is('POST', /^\/bookings\/\d+\/cancel$/)) {
     const body = await req.json();
-    return bookings.cancel(/** @type {number} */ (id), typeof body.reason === 'string' ? body.reason : undefined);
+    return bookings.cancel(/** @type {number} */ (id), typeof body.reason === 'string' ? body.reason : undefined, body.refund, who);
   }
+  // Payments of a booking: receive (partial or full), refund
+  if (is('POST', /^\/bookings\/\d+\/payments$/)) return payments.receive(/** @type {number} */ (id), await req.json(), who);
+  if (is('POST', /^\/bookings\/\d+\/refunds$/)) return payments.refund(/** @type {number} */ (id), await req.json(), who);
   if (is('POST', /^\/bookings\/\d+\/complete$/)) return bookings.complete(/** @type {number} */ (id));
+
+  // Pending payments, payment corrections
+  if (is('GET', /^\/payments\/pending$/)) return payments.pending({
+    search: req.q('search'), groundType: ground(), paymentStatus: payStatus(),
+    from: parseDate(req.q('from') ?? ''), to: parseDate(req.q('to') ?? ''),
+  });
+  if (is('GET', /^\/payments\/\d+\/history$/)) return history('Payment', /** @type {number} */ (id));
+  if (is('PUT', /^\/payments\/\d+$/)) return payments.update(/** @type {number} */ (id), await req.json(), who);
+  if (is('POST', /^\/payments\/\d+\/void$/)) return payments.voidPayment(/** @type {number} */ (id), await req.json(), who);
+
+  // Expense categories and entries
+  if (is('GET', /^\/expense-categories$/)) return expenses.categories();
+  if (is('POST', /^\/expense-categories$/)) return expenses.createCategory(await req.json(), who);
+  if (is('PUT', /^\/expense-categories\/\d+$/)) return expenses.updateCategory(/** @type {number} */ (id), await req.json(), who);
+  if (is('DELETE', /^\/expense-categories\/\d+$/)) return expenses.deleteCategory(/** @type {number} */ (id), who);
+  if (is('GET', /^\/expenses$/)) return expenses.list({
+    from: parseDate(req.q('from') ?? ''), to: parseDate(req.q('to') ?? ''), categoryId: int(req.q('categoryId')),
+    type: pickKey(expenses.TRANSACTION_TYPES, req.q('type')), mode: pickKey(PAYMENT_MODES, req.q('mode')),
+    search: req.q('search'), includeDeleted: req.q('includeDeleted') === 'true',
+  });
+  if (is('GET', /^\/expenses\/\d+$/)) return expenses.get(/** @type {number} */ (id));
+  if (is('POST', /^\/expenses$/)) return expenses.create(await req.json(), who);
+  if (is('PUT', /^\/expenses\/\d+$/)) return expenses.update(/** @type {number} */ (id), await req.json(), who);
+  if (is('DELETE', /^\/expenses\/\d+$/)) return expenses.remove(/** @type {number} */ (id), await req.json(), who);
+  if (is('POST', /^\/expenses\/\d+\/restore$/)) return expenses.restore(/** @type {number} */ (id), who);
+
+  // Ledger (general, customer-wise, booking-wise) and financial reports
+  const ledgerQuery = () => ({
+    from: parseDate(req.q('from') ?? ''), to: parseDate(req.q('to') ?? ''), category: req.q('category'),
+    type: pickKey(expenses.TRANSACTION_TYPES, req.q('type')), customerId: int(req.q('customerId')), bookingId: int(req.q('bookingId')),
+  });
+  if (is('GET', /^\/ledger$/)) return ledger(ledgerQuery());
+  if (is('GET', /^\/ledger\/export$/)) return exportFile(req, await ledgerReport(ledgerQuery()), 'ledger');
+  if (is('GET', /^\/finance-options$/)) return {
+    groundTypes: Object.entries(GROUND_TYPES).map(([value, label]) => ({ value, label })),
+    paymentModes: Object.entries(PAYMENT_MODES).map(([value, label]) => ({ value, label })),
+    paymentStatuses: Object.entries(PAYMENT_STATUS).map(([value, label]) => ({ value, label })),
+    ledgerCategories: await categoryOptions(),
+  };
+  const financeFilter = () => ({
+    type: req.q('type'), from: parseDate(req.q('from') ?? ''), to: parseDate(req.q('to') ?? ''), categoryId: req.q('categoryId'),
+    groundType: ground(), receivedBy: req.q('receivedBy'), mode: pickKey(PAYMENT_MODES, req.q('mode')),
+    transactionType: pickKey(expenses.TRANSACTION_TYPES, req.q('transactionType')), paymentStatus: payStatus(), search: req.q('search'),
+  });
+  if (is('GET', /^\/finance-reports$/)) return finance.build(financeFilter());
+  if (is('GET', /^\/finance-reports\/export$/)) {
+    const r = await finance.build(financeFilter());
+    return exportFile(req, r, `${r.type}-report`);
+  }
 
   // Dashboard, calendar, reports
   if (is('GET', /^\/dashboard$/)) return dashboard(int(req.q('year')));
@@ -118,7 +181,7 @@ async function route(req, res) {
   if (is('GET', /^\/calendar\/day$/)) return calendarDay(/** @type {Date} */ (requiredDate(req.q('date'))));
   const filter = () => ({
     type: req.q('type'), fromDate: parseDate(req.q('fromDate') ?? ''), toDate: parseDate(req.q('toDate') ?? ''),
-    month: req.q('month'), customer: req.q('customer'), status: bookings.parseStatus(req.q('status')),
+    month: req.q('month'), customer: req.q('customer'), status: bookings.parseStatus(req.q('status')), groundType: ground(),
   });
   if (is('GET', /^\/reports$/)) return report(filter());
   if (is('GET', /^\/reports\/export$/)) {
@@ -126,6 +189,34 @@ async function route(req, res) {
     return { file: content, fileName };
   }
   throw apiNotFound();
+}
+
+/** Excel (default) or PDF (?format=pdf) of a report structure. */
+async function exportFile(/** @type {Request} */ req, /** @type {any} */ report, /** @type {string} */ base) {
+  if (req.q('format') === 'pdf') return { file: await toPdf(report), fileName: fileName(base, 'pdf'), contentType: 'application/pdf' };
+  return { file: await toExcel(report), fileName: fileName(base, 'xlsx') };
+}
+
+/** The ledger in the report structure used for Excel / PDF. */
+async function ledgerReport(/** @type {Parameters<typeof ledger>[0]} */ q) {
+  const l = await ledger(q);
+  const { fmtDate } = await import('./_lib/dates.js');
+  return {
+    title: q.bookingId ? 'Booking Payment Ledger' : q.customerId ? 'Customer Ledger' : 'Ledger',
+    periodText: `${q.from ? fmtDate(q.from) : 'Beginning'} to ${q.to ? fmtDate(q.to) : 'today'}`,
+    summary: [
+      { label: 'Opening balance', value: l.openingBalance, type: 'money' }, { label: 'Total debit', value: l.totalDebit, type: 'money' },
+      { label: 'Total credit', value: l.totalCredit, type: 'money' }, { label: 'Closing balance', value: l.closingBalance, type: 'money' },
+    ],
+    sections: [{
+      title: 'Transactions',
+      columns: [{ key: 'date', label: 'Date', type: 'date' }, { key: 'number', label: 'Txn No.' }, { key: 'description', label: 'Description' },
+        { key: 'category', label: 'Category' }, { key: 'debit', label: 'Debit', type: 'money' }, { key: 'credit', label: 'Credit', type: 'money' },
+        { key: 'balance', label: 'Balance', type: 'money' }],
+      rows: [{ date: '', number: '', description: 'Opening balance', category: '', balance: l.openingBalance }, ...l.rows],
+      totals: { description: 'Totals / closing balance', debit: l.totalDebit, credit: l.totalCredit, balance: l.closingBalance },
+    }],
+  };
 }
 
 /** POST /api/auth/login { userNameOrEmail, password, rememberMe } */

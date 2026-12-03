@@ -8,6 +8,7 @@ export interface ReportQuery {
   month?: string | null;
   customer?: string | null;
   status?: string | null;
+  groundType?: string | null;
 }
 
 export const reportService = {

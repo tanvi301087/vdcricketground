@@ -44,6 +44,8 @@ interface BookingArgs {
   total: number;
   advance: number;
   status?: 'Confirmed' | 'Pending';
+  ground?: 'FullGround' | 'SmallGround' | 'Both';
+  receivedBy?: string;
 }
 
 /** Fills and submits the New Booking form. Resolves when the details page or an error is shown. */
@@ -56,12 +58,14 @@ async function createBooking(b: BookingArgs) {
   );
   await page.selectOption('#CustomerId', value);
   await page.fill('#EventName', b.event);
+  await page.selectOption('#GroundType', b.ground ?? 'FullGround');
   await page.fill('#StartDate', b.date);
   await page.fill('#EndDate', b.endDate ?? b.date);
   await page.fill('#StartTime', b.start);
   await page.fill('#EndTime', b.end);
   await page.fill('#TotalAmount', String(b.total));
   await page.fill('#AdvanceAmount', String(b.advance));
+  if (b.advance > 0) await page.fill('#PaymentReceivedBy', b.receivedBy ?? 'Manager');
   if (b.status) await page.selectOption('#Status', b.status);
   await page.click('#bookingForm button[type=submit]');
   await Promise.race([
@@ -261,7 +265,8 @@ test.describe('Bookings', () => {
     expect(await formText()).toContain('Advance payment cannot be greater than the total amount.');
     const r = await api('POST', '/api/bookings', {
       customerId: 1, eventName: 'X', startDate: plus(5), startTime: '18:00:00', endDate: plus(5), endTime: '22:00:00',
-      totalAmount: 10000, advanceAmount: 20000, status: 'Confirmed',
+      totalAmount: 10000, advanceAmount: 20000, status: 'Confirmed', groundType: 'FullGround',
+      paymentReceivedBy: 'Manager', paymentDate: today, paymentMode: 'Cash',
     });
     expect(r.status()).toBe(400);
     expect(JSON.stringify(await r.json())).toContain('Advance payment cannot be greater than the total amount.');
@@ -401,7 +406,9 @@ test.describe('Bookings', () => {
   test('edit booking saves', async () => {
     await page.goto(`/bookings?search=Sita&date=${plus(3)}`);
     await page.click('tbody a[title=Edit]');
-    await page.fill('#AdvanceAmount', '10000');
+    // The amount already received is read-only on edit (payments are recorded separately).
+    await expect(page.locator('#ReceivedAmount')).toHaveValue('5000.00');
+    await page.fill('#TotalAmount', '25000');
     await page.click('#bookingForm button[type=submit]');
     await expect(page.locator('.alert-success')).toContainText('updated successfully');
   });
@@ -427,7 +434,7 @@ test.describe('Bookings', () => {
     await page.click('tbody button[title="Cancel booking"]');
     await expect(page.locator('.modal')).toContainText('Cancel booking');
     await page.click('.modal button:has-text("No, go back")');
-    await expect(page.locator('tbody .badge')).toHaveText('Confirmed');
+    await expect(page.locator('tbody .badge').first()).toHaveText('Confirmed');
   });
 
   test('customers with bookings cannot be deleted (UI and API)', async () => {
@@ -577,6 +584,142 @@ test.describe('Reports', () => {
   });
 });
 
+
+// =================== Payments, expenses, ledger, financial reports ===================
+test.describe('Finance', () => {
+  test('ground type is required; payment receiver is required when an advance is entered', async () => {
+    await page.goto('/bookings/new');
+    await page.fill('#TotalAmount', '5000');
+    await page.fill('#AdvanceAmount', '1000');
+    await page.click('#bookingForm button[type=submit]');
+    expect(await formText()).toContain('Please select the ground type.');
+    expect(await formText()).toContain('Please enter who received the payment.');
+  });
+
+  test('booking details show ground, payment status and the advance as a payment', async () => {
+    await page.goto('/bookings?search=Wedding%20Reception');
+    await page.click('tbody a[title=View]');
+    await expect(page.locator('#groundType')).toContainText('Full Ground');
+    await expect(page.locator('#paymentStatus')).toHaveText('Partially Paid');
+    await expect(page.locator('#paymentHistory')).toContainText('Manager');
+    await expect(page.locator('#paymentHistory')).toContainText('₹ 50,000.00');
+  });
+
+  test('pending payments list; receive a partial payment', async () => {
+    await page.goto('/payments/pending?search=Wedding%20Reception');
+    const row = page.locator('#pendingTable tbody tr').first();
+    await expect(row).toContainText('₹ 1,00,000.00');
+    await row.locator('button:has-text("Receive Payment")').click();
+    await expect(page.locator('#payAmount')).toHaveValue('100000.00');
+    await page.fill('#payAmount', '999999');
+    await page.click('#paymentForm button[type=submit]');
+    await expect(page.locator('#paymentForm')).toContainText('cannot be more than the pending amount');
+    await page.fill('#payAmount', '40000');
+    await page.selectOption('#payMode', 'Online');
+    await page.fill('#payRef', 'UPI-123');
+    await page.fill('#payReceivedBy', 'Suresh');
+    await page.click('#paymentForm button[type=submit]');
+    await expect(page.locator('.alert-success')).toBeVisible();
+    await expect(page.locator('#pendingTable tbody tr').first()).toContainText('₹ 60,000.00');
+  });
+
+  test('payment history and booking ledger with running balance', async () => {
+    await page.goto('/bookings?search=Wedding%20Reception');
+    await page.click('tbody a[title=View]');
+    await expect(page.locator('#paymentHistory tbody tr')).toHaveCount(2);
+    await expect(page.locator('#paymentHistory')).toContainText('Suresh');
+    await page.click('#bookingLedgerLink');
+    await expect(page).toHaveURL(/\/ledger\?bookingId=\d+$/);
+    await expect(page.locator('#ledgerTable tbody tr')).toHaveCount(2);
+    await expect(page.locator('#ledgerTable tbody tr').nth(1)).toContainText('₹ 90,000.00');
+    await expect(page.locator('#ledgerTotals')).toContainText('₹ 90,000.00');
+  });
+
+  test('add an expense and other income; totals and net', async () => {
+    await page.goto('/expenses');
+    await page.click('button:has-text("New Entry")');
+    await page.selectOption('#CategoryId', { label: 'Electricity Bill' });
+    await page.fill('#Description', 'Electricity bill for the month');
+    await page.fill('#Amount', '2500');
+    await page.click('#expenseForm button[type=submit]');
+    await expect(page.locator('#expensesTable tbody tr')).toHaveCount(1);
+
+    await page.click('button:has-text("New Entry")');
+    await page.selectOption('#CategoryId', { label: 'Other Income' });
+    await expect(page.locator('#typeCredit')).toBeChecked();
+    await page.fill('#Description', 'Canteen rent');
+    await page.fill('#Amount', '1000');
+    await page.click('#expenseForm button[type=submit]');
+    await expect(page.locator('#expensesTable tbody tr')).toHaveCount(2);
+    await expect(page.locator('main')).toContainText('-₹ 1,500.00');
+  });
+
+  test('expense validation', async () => {
+    await page.goto('/expenses');
+    await page.click('button:has-text("New Entry")');
+    await page.click('#expenseForm button[type=submit]');
+    await expect(page.locator('#expenseForm')).toContainText('Please select the expense type.');
+    await expect(page.locator('#expenseForm')).toContainText('Please enter the amount.');
+    await page.click('.modal button:has-text("Close")');
+  });
+
+  test('delete an expense with a reason, then restore it', async () => {
+    await page.goto('/expenses?search=Canteen');
+    await page.click('#expensesTable button[title=Delete]');
+    await page.fill('#reasonText', 'Entered twice');
+    await page.click('.modal button:has-text("Delete")');
+    await expect(page.locator('#expensesTable tbody')).toContainText('No entries match');
+    await page.goto('/expenses?search=Canteen&includeDeleted=true');
+    await expect(page.locator('#expensesTable tbody tr')).toContainText('Deleted');
+    await page.click('#expensesTable button[title=Restore]');
+    await expect(page.locator('#expensesTable tbody tr .badge')).toHaveCount(0);
+  });
+
+  test('categories: add one, duplicates are refused', async () => {
+    await page.goto('/expenses?tab=categories');
+    await page.fill('#catName', 'Umpire Fees');
+    await page.click('button:has-text("Add category")');
+    await expect(page.locator('#categoriesTable')).toContainText('Umpire Fees');
+    await page.fill('#catName', 'umpire fees');
+    await page.click('button:has-text("Add category")');
+    await expect(page.locator('main .alert-danger')).toBeVisible();
+  });
+
+  test('ledger: totals and Excel export', async () => {
+    await page.goto('/ledger');
+    await expect(page.locator('#ledgerTotals')).toContainText('Closing balance');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#ledgerExcel')]);
+    expect(download.suggestedFilename()).toMatch(/\.xlsx$/);
+  });
+
+  test('financial reports: P&L and receiver-wise collections, PDF export', async () => {
+    await page.goto('/finance-reports?type=pnl');
+    await expect(page.locator('#reportSummary')).toContainText('Net cash flow');
+    await page.goto('/finance-reports?type=collections&receivedBy=Suresh');
+    await expect(page.locator('#financeReport')).toContainText('Suresh');
+    await expect(page.locator('#reportSummary')).toContainText('₹ 40,000.00');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#reportPdf')]);
+    expect(download.suggestedFilename()).toMatch(/\.pdf$/);
+  });
+
+  test('dashboard finance cards and charts', async () => {
+    await page.goto('/');
+    await expect(page.locator('#finExpenses')).toContainText('₹ 2,500.00');
+    await expect(page.locator('#finOther')).toContainText('₹ 1,000.00');
+    await expect(page.locator('#incomeExpenseChart')).toBeVisible();
+    await expect(page.locator('#collectionTrendChart')).toBeVisible();
+    await expect(page.locator('#paymentStatusChart')).toBeVisible();
+  });
+
+  test('booking list ground filter', async () => {
+    await page.goto('/bookings');
+    await page.selectOption('#bookingGround', 'SmallGround');
+    await page.click('button:has-text("Filter")');
+    await expect(page).toHaveURL(/groundType=SmallGround/);
+    await expect(page.locator('tbody')).toContainText('No bookings');
+  });
+});
+
 // =================== Navigation, routing, errors ===================
 test.describe('Navigation and routing', () => {
   test('sidebar highlights the current module', async () => {
@@ -623,7 +766,7 @@ test.describe('Navigation and routing', () => {
     await expect(page.locator('#sidebar')).not.toHaveClass(/show/);
     await page.click('#sidebarToggle');
     await expect(page.locator('#sidebar')).toHaveClass(/show/);
-    await page.click('#sidebar a:has-text("Reports")');
+    await page.click('#sidebar a:text-is("Reports")');
     await expect(page).toHaveURL(/\/reports/);
     await expect(page.locator('#sidebar')).not.toHaveClass(/show/);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
@@ -650,7 +793,8 @@ test.describe('Navigation and routing', () => {
     await p.goto('/login');
     await login(p);
     await p.waitForURL((u) => !u.pathname.startsWith('/login'));
-    for (const url of ['/', '/customers', '/customers/1', '/customers/1/edit', '/bookings', '/bookings/1', '/bookings/1/edit', '/bookings/new', '/calendar', '/calendar/year', '/reports']) {
+    for (const url of ['/', '/customers', '/customers/1', '/customers/1/edit', '/bookings', '/bookings/1', '/bookings/1/edit', '/bookings/new', '/calendar', '/calendar/year', '/reports',
+      '/payments/pending', '/expenses', '/expenses?tab=categories', '/ledger', '/ledger?customerId=1', '/finance-reports?type=pnl']) {
       await p.goto(url);
       await p.waitForLoadState('networkidle');
     }

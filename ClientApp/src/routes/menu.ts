@@ -17,5 +17,9 @@ export const MENU: MenuItem[] = [
   { label: 'Customers', icon: 'bi-people', to: '/customers', match: startsWith('/customers'), roles: [ADMIN] },
   { label: 'Bookings', icon: 'bi-journal-bookmark', to: '/bookings', match: startsWith('/bookings'), roles: [ADMIN] },
   { label: 'Booking Calendar', icon: 'bi-calendar3', to: '/calendar', match: startsWith('/calendar'), roles: [ADMIN] },
+  { label: 'Pending Payments', icon: 'bi-hourglass-split', to: '/payments/pending', match: startsWith('/payments'), roles: [ADMIN] },
+  { label: 'Expenses', icon: 'bi-receipt', to: '/expenses', match: startsWith('/expenses'), roles: [ADMIN] },
+  { label: 'Ledger', icon: 'bi-journal-text', to: '/ledger', match: startsWith('/ledger'), roles: [ADMIN] },
   { label: 'Reports', icon: 'bi-bar-chart-line', to: '/reports', match: startsWith('/reports'), roles: [ADMIN] },
+  { label: 'Financial Reports', icon: 'bi-cash-stack', to: '/finance-reports', match: startsWith('/finance-reports'), roles: [ADMIN] },
 ];

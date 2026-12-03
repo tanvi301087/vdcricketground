@@ -158,9 +158,14 @@ to run. All design decisions are explained in `docs/MONGODB_MIGRATION_DESIGN.md`
 | Customer can't be deleted while they have bookings | `CustomerService.DeleteAsync` in a transaction (API returns 409) |
 | Unique mobile number | `CustomerService` + unique index |
 | Totals and dashboard figures exclude cancelled bookings | `DashboardService`, `ReportService` |
+| Every rupee received is a separate payment record (receipt `RCP-<year>-<0001>`), never overwritten; received = sum of payments; payments ≤ pending; the same form can't be saved twice | `ClientApp/api/_lib/payments.js` (transaction + shared lock) |
+| Expenses / other income (Debit / Credit), soft delete with reason, full audit trail | `ClientApp/api/_lib/expenses.js`, `audit.js` |
+| Ledger balance = previous + credit − debit; net cash flow = credits − debits; pending money is never counted as cash | `ClientApp/api/_lib/ledger.js`, `finance-reports.js` |
 
 Validation messages are identical in the browser (`ClientApp/src/validations/schemas.ts`) and on the
 server, which always has the final say.
+
+See [docs/FINANCE_DESIGN.md](docs/FINANCE_DESIGN.md) for the payments, expenses, ledger and financial reports design.
 
 ## 7. Booking calendar
 
@@ -206,7 +211,7 @@ In `ClientApp`:
 |---|---|
 | `npm test` | unit + component tests (formatting, validation, form behaviour, protected routes) |
 | `npm run typecheck` / `npm run lint` | TypeScript strict check / ESLint |
-| `npm run e2e` | end-to-end suite (73 checks) against a running app |
+| `npm run e2e` | end-to-end suite (85 checks) against a running app |
 
 The end-to-end suite needs the app running on an **empty database**. It creates its own data. Install the
 browser once with `npx playwright install chromium`, then:
@@ -250,4 +255,4 @@ There's no admin-management screen, to keep the app simple.
 MongoDB C# Driver (Apache 2.0), ClosedXML (Excel export, MIT), Microsoft.Data.SqlClient (migration tool
 only, MIT), xUnit (tests, Apache 2.0), React, React Router, Axios, React Hook Form, Zod,
 react-bootstrap, Bootstrap 5, Bootstrap Icons, Chart.js + react-chartjs-2, Vite, Vitest, Testing Library,
-Playwright.
+Playwright, PDFKit (PDF export, MIT), ExcelJS (MIT), DejaVu Sans and Noto Sans Gujarati fonts (free licences, included in `ClientApp/api/_lib/fonts`).

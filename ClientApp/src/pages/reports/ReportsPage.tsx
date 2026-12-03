@@ -7,7 +7,7 @@ import { usePageTitle } from '../../context/PageTitleContext';
 import { useApiQuery } from '../../hooks/useApiQuery';
 import { buildQuery, useQueryParams } from '../../hooks/useQueryParams';
 import { reportService, type ReportQuery } from '../../services/reportService';
-import { BOOKING_STATUSES, REPORT_TYPES, type ReportType } from '../../types/api';
+import { BOOKING_STATUSES, GROUND_TYPES, REPORT_TYPES, type ReportType } from '../../types/api';
 import { isApiError } from '../../utils/errors';
 import { dateTimeText, eventDates, eventTimes, money } from '../../utils/format';
 
@@ -27,6 +27,7 @@ export function ReportsPage() {
     month: get('month'),
     customer: get('customer'),
     status: get('status'),
+    groundType: get('groundType'),
   };
   const { data, loading, error, reload } = useApiQuery(() => reportService.get(query), [key]);
 
@@ -50,6 +51,7 @@ export function ReportsPage() {
       month: isMonthly ? value('month') : null,
       customer: value('customer').trim(),
       status: value('status'),
+      groundType: value('groundType'),
     };
   };
 
@@ -117,6 +119,13 @@ export function ReportsPage() {
                 {BOOKING_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
+            <div className="col-sm-6 col-lg-2">
+              <label htmlFor="GroundType" className="form-label small text-muted mb-1">Ground</label>
+              <select id="GroundType" name="groundType" className="form-select" defaultValue={f?.groundType ?? ''}>
+                <option value="">All</option>
+                {GROUND_TYPES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
+              </select>
+            </div>
             <div className="col-lg d-flex flex-wrap gap-2">
               <button type="submit" className="btn btn-primary"><i className="bi bi-funnel"></i> Show</button>
               <button type="button" className="btn btn-success" onClick={onExport} disabled={exporting}>
@@ -142,6 +151,7 @@ export function ReportsPage() {
                   Period: {data.periodText}
                   {data.filter.customer && <span> · Customer: {data.filter.customer}</span>}
                   {data.filter.status && <span> · Status: {data.filter.status}</span>}
+                  {data.filter.groundType && <span> · Ground: {GROUND_TYPES.find((g) => g.value === data.filter.groundType)?.label}</span>}
                 </div>
               </div>
               <div className="small text-muted">Generated: {dateTimeText(data.generatedAt)}</div>
@@ -151,7 +161,7 @@ export function ReportsPage() {
             <div className="row g-2 mb-3">
               <div className="col-6 col-md-3"><MoneyBox label="Bookings" value={data.countedBookings} /></div>
               <div className="col-6 col-md-3"><MoneyBox label="Total Booking Amount" value={money(data.totalAmount)} /></div>
-              <div className="col-6 col-md-3"><MoneyBox label="Total Advance Received" value={money(data.totalAdvance)} className="text-success" /></div>
+              <div className="col-6 col-md-3"><MoneyBox label="Total Received" value={money(data.totalAdvance)} className="text-success" /></div>
               <div className="col-6 col-md-3"><MoneyBox label="Total Remaining Amount" value={money(data.totalRemaining)} className="text-danger" /></div>
             </div>
             {data.totalsExcludeCancelled && <p className="small text-muted"><i className="bi bi-info-circle"></i> Totals exclude cancelled bookings.</p>}
@@ -200,14 +210,15 @@ export function ReportsPage() {
               <table className="table table-sm table-bordered table-striped align-middle report-table">
                 <thead className="table-light">
                   <tr>
-                    <th>#</th><th>Booking No.</th><th>Event Date(s)</th><th>Time</th><th>Customer</th><th>Mobile</th><th>Event</th><th>Status</th>
-                    <th className="text-end">Total</th><th className="text-end">Advance</th><th className="text-end">Remaining</th>
+                    <th>#</th><th>Booking No.</th><th>Event Date(s)</th><th>Time</th><th>Customer</th><th>Mobile</th><th>Event</th><th>Ground</th><th>Status</th>
+                    <th className="text-end">Total</th><th className="text-end">Received</th><th className="text-end">Remaining</th>
                     {isPayment && <th>Payment</th>}
+                    <th>Received By</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.rows.length === 0 && (
-                    <tr><td colSpan={isPayment ? 12 : 11} className="text-center text-muted py-4">No bookings found for the selected filters.</td></tr>
+                    <tr><td colSpan={isPayment ? 14 : 13} className="text-center text-muted py-4">No bookings found for the selected filters.</td></tr>
                   )}
                   {data.rows.map((b, i) => (
                     <tr key={b.id} className={b.status === 'Cancelled' ? 'row-cancelled' : ''}>
@@ -218,22 +229,25 @@ export function ReportsPage() {
                       <td>{b.customerName}</td>
                       <td>{b.mobileNumber}</td>
                       <td>{b.eventName}</td>
+                      <td className="text-nowrap">{b.groundTypeText}</td>
                       <td>{b.status}</td>
                       <td className="text-end text-nowrap">{money(b.totalAmount)}</td>
                       <td className="text-end text-nowrap">{money(b.advanceAmount)}</td>
                       <td className="text-end text-nowrap">{money(b.remainingAmount)}</td>
                       {isPayment && <td>{b.paymentStatus}</td>}
+                      <td>{b.receivedBy ?? ''}</td>
                     </tr>
                   ))}
                 </tbody>
                 {data.rows.length > 0 && (
                   <tfoot className="table-light fw-semibold">
                     <tr>
-                      <td colSpan={8} className="text-end">Total{data.totalsExcludeCancelled ? ' (excluding cancelled)' : ''}</td>
+                      <td colSpan={9} className="text-end">Total{data.totalsExcludeCancelled ? ' (excluding cancelled)' : ''}</td>
                       <td className="text-end text-nowrap">{money(data.totalAmount)}</td>
                       <td className="text-end text-nowrap">{money(data.totalAdvance)}</td>
                       <td className="text-end text-nowrap">{money(data.totalRemaining)}</td>
                       {isPayment && <td></td>}
+                      <td></td>
                     </tr>
                   </tfoot>
                 )}

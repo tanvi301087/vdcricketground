@@ -84,6 +84,7 @@ describe('BookingForm', () => {
   const initial: BookingValues = {
     customerId: '', eventName: '', startDate: day, startTime: '', endDate: day, endTime: '',
     totalAmount: '', advanceAmount: '0', status: 'Confirmed', notes: '',
+    groundType: '', paymentReceivedBy: '', paymentDate: todayIso(), paymentMode: 'Cash', paymentReference: '',
   };
   const customers = [
     { id: 1, text: 'Ramesh Patel (9876543210)' },
@@ -145,11 +146,47 @@ describe('BookingForm', () => {
     await user.type(screen.getByLabelText('Event Name / Type'), 'Wedding');
     await user.type(screen.getByLabelText('Start Time'), '10:00');
     await user.type(screen.getByLabelText('End Time'), '14:00');
+    await user.selectOptions(screen.getByLabelText('Ground Type'), 'SmallGround');
     await user.type(screen.getByLabelText(/Total Amount/), '5000');
     await user.click(screen.getByRole('button', { name: /Save Booking/ }));
-    expect(onSubmit).toHaveBeenCalledWith({
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
       customerId: 1, eventName: 'Wedding', startDate: day, startTime: '10:00:00', endDate: day, endTime: '14:00:00',
-      totalAmount: 5000, advanceAmount: 0, status: 'Confirmed', notes: null,
-    });
+      totalAmount: 5000, advanceAmount: 0, status: 'Confirmed', notes: null, groundType: 'SmallGround',
+    }));
+  });
+
+  it('requires a ground type, and who received an advance', async () => {
+    const onSubmit = vi.fn();
+    renderForm(onSubmit);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/Total Amount/), '5000');
+    await user.clear(screen.getByLabelText(/Advance Amount/));
+    await user.type(screen.getByLabelText(/Advance Amount/), '1000');
+    await user.click(screen.getByRole('button', { name: /Save Booking/ }));
+    expect(await screen.findByText('Please select the ground type.')).toBeInTheDocument();
+    expect(screen.getByText('Please enter who received the payment.')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('sends the advance payment details with a new booking', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderForm(onSubmit);
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText('Customer'), '1');
+    await user.type(screen.getByLabelText('Event Name / Type'), 'Match');
+    await user.selectOptions(screen.getByLabelText('Ground Type'), 'FullGround');
+    await user.type(screen.getByLabelText('Start Time'), '10:00');
+    await user.type(screen.getByLabelText('End Time'), '14:00');
+    await user.type(screen.getByLabelText(/Total Amount/), '5000');
+    await user.clear(screen.getByLabelText(/Advance Amount/));
+    await user.type(screen.getByLabelText(/Advance Amount/), '1500');
+    await user.type(screen.getByLabelText('Payment Received By'), 'Ramesh');
+    await user.selectOptions(screen.getByLabelText('Payment Mode'), 'Online');
+    await user.type(screen.getByLabelText(/Reference No/), 'UPI-1');
+    await user.click(screen.getByRole('button', { name: /Save Booking/ }));
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      advanceAmount: 1500, groundType: 'FullGround', paymentReceivedBy: 'Ramesh', paymentMode: 'Online', paymentReference: 'UPI-1',
+      paymentDate: todayIso(),
+    }));
   });
 });

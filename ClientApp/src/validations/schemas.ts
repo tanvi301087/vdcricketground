@@ -3,6 +3,7 @@
 // The server still validates everything; these rules only give instant feedback.
 import { z } from 'zod';
 import { daysBetween, isValidIsoDate } from '../utils/dates';
+import { PAYMENT_MODES } from '../types/api';
 
 /** ASP.NET's default [StringLength] message. */
 const maxLen = (label: string, max: number) => `The field ${label} must be a string with a maximum length of ${max}.`;
@@ -51,8 +52,11 @@ const MAX_AMOUNT = 999999999;
 
 const isNumber = (v: string) => v.trim() !== '' && Number.isFinite(Number(v));
 
-/** Form values are kept as strings (exactly what the inputs hold) and converted when sending. */
-export function bookingSchema() {
+/**
+ * Form values are kept as strings (exactly what the inputs hold) and converted when sending.
+ * On a new booking the advance becomes the first payment record, so who received it, when and how are needed.
+ */
+export function bookingSchema(isEdit = false) {
   return z
     .object({
       customerId: z.string().min(1, 'Please select a customer.'),
@@ -81,6 +85,11 @@ export function bookingSchema() {
         ),
       status: z.enum(['Pending', 'Confirmed', 'Completed']),
       notes: z.string().refine((v) => v.length <= 500, maxLen('Notes', 500)),
+      groundType: z.string().refine((v) => ['FullGround', 'SmallGround', 'Both'].includes(v), 'Please select the ground type.'),
+      paymentReceivedBy: z.string().refine((v) => v.length <= 100, 'The name can be at most 100 characters.'),
+      paymentDate: z.string(),
+      paymentMode: z.string(),
+      paymentReference: z.string().refine((v) => v.length <= 100, 'The reference number can be at most 100 characters.'),
     })
     .superRefine((v, ctx) => {
       // Same business rules and messages as BookingService.ValidateAsync.
@@ -111,12 +120,22 @@ export function bookingSchema() {
         }
       }
 
-      if (isNumber(v.totalAmount) && isNumber(v.advanceAmount) && Number(v.advanceAmount) > Number(v.totalAmount))
+      if (!isEdit && isNumber(v.totalAmount) && isNumber(v.advanceAmount) && Number(v.advanceAmount) > Number(v.totalAmount))
         ctx.addIssue({
           code: 'custom',
           path: ['advanceAmount'],
           message: 'Advance payment cannot be greater than the total amount.',
         });
+
+      // Advance on a new booking: same rules as the server's payment fields.
+      if (!isEdit && isNumber(v.advanceAmount) && Number(v.advanceAmount) > 0) {
+        if (!v.paymentReceivedBy.trim())
+          ctx.addIssue({ code: 'custom', path: ['paymentReceivedBy'], message: 'Please enter who received the payment.' });
+        if (!isValidIsoDate(v.paymentDate))
+          ctx.addIssue({ code: 'custom', path: ['paymentDate'], message: 'Please enter a valid payment date.' });
+        if (!PAYMENT_MODES.some((m) => m.value === v.paymentMode))
+          ctx.addIssue({ code: 'custom', path: ['paymentMode'], message: 'Please select a valid payment mode.' });
+      }
     });
 }
 export type BookingValues = z.infer<ReturnType<typeof bookingSchema>>;

@@ -58,6 +58,7 @@ export function CustomerDetailsPage() {
           <div className="card-footer bg-white d-flex flex-wrap gap-2">
             <Link to={`/bookings/new?customerId=${c.id}`} className="btn btn-success btn-sm"><i className="bi bi-calendar-plus"></i> New Booking</Link>
             <Link to={`/customers/${c.id}/edit`} className="btn btn-primary btn-sm"><i className="bi bi-pencil"></i> Edit</Link>
+            <Link to={`/ledger?customerId=${c.id}`} className="btn btn-outline-secondary btn-sm" id="customerLedgerLink"><i className="bi bi-journal-text"></i> Ledger</Link>
             {data.bookings.length === 0 && (
               <button type="button" className="btn btn-outline-danger btn-sm" onClick={onDelete}><i className="bi bi-trash"></i> Delete</button>
             )}

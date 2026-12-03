@@ -52,6 +52,10 @@ export async function collections() {
     locks: /** @type {import('mongodb').Collection<{ _id: string, v: number }>} */ (db.collection('locks')),
     meta: /** @type {import('mongodb').Collection<any>} */ (db.collection('meta')),
     secrets: /** @type {import('mongodb').Collection<{ _id: string, key: string }>} */ (db.collection('appSecrets')),
+    payments: /** @type {import('mongodb').Collection<import('./model.js').PaymentDoc>} */ (db.collection('payments')),
+    expenseCategories: /** @type {import('mongodb').Collection<any>} */ (db.collection('expenseCategories')),
+    financeEntries: /** @type {import('mongodb').Collection<any>} */ (db.collection('financeEntries')),
+    auditLog: /** @type {import('mongodb').Collection<any>} */ (db.collection('auditLog')),
   };
 }
 
@@ -92,7 +96,7 @@ async function nextValue(session, name, currentMax) {
 }
 
 /** Next whole-number id for a collection; never reuses ids, including migrated ones and their gaps. */
-export async function nextId(/** @type {'customers' | 'bookings' | 'adminUsers'} */ collection, /** @type {import('mongodb').ClientSession | undefined} */ session) {
+export async function nextId(/** @type {'customers' | 'bookings' | 'adminUsers' | 'payments' | 'financeEntries' | 'expenseCategories'} */ collection, /** @type {import('mongodb').ClientSession | undefined} */ session) {
   const { db } = await connect();
   return nextValue(session, collection, async () => {
     const top = await db.collection(collection).find({}, { session }).sort({ _id: -1 }).limit(1).next();
@@ -112,12 +116,54 @@ export async function nextBookingNumber(/** @type {number} */ year, /** @type {i
   return prefix + String(n).padStart(4, '0');
 }
 
+/**
+ * Next document number for a year, e.g. RCP-2026-0001 (receipts) or EXP-2026-0001 (expenses / other income).
+ * @param {string} prefix @param {number} year @param {import('mongodb').ClientSession | undefined} session
+ */
+export async function nextNumber(prefix, year, session) {
+  const n = await nextValue(session, `${prefix}:${year}`, async () => 0);
+  return `${prefix}-${year}-${String(n).padStart(4, '0')}`;
+}
+
 /** A random key kept in the database (signs the login and CSRF cookies), created on first use. */
 export async function appSecret(/** @type {string} */ name) {
   const { secrets } = await collections();
   await secrets.updateOne({ _id: name }, { $setOnInsert: { key: randomBytes(32).toString('base64') } }, { upsert: true });
   const doc = await secrets.findOne({ _id: name });
   return Buffer.from(/** @type {{ key: string }} */ (doc).key, 'base64');
+}
+
+/**
+ * One-time upgrade of bookings made before payment tracking (docs/FINANCE_DESIGN.md §5): ground type Full Ground,
+ * the existing advance becomes one payment record, and the payment status is filled in. Safe to run again: payments
+ * get a fixed requestId per booking, so a second run (or two servers at once) can't add them twice.
+ * @param {import('mongodb').Db} db
+ */
+async function upgradeExistingBookings(db) {
+  const meta = db.collection('meta');
+  if (await meta.findOne({ _id: /** @type {any} */ ('upgrade:finance-1'), done: true })) return;
+  const bookings = db.collection('bookings');
+  const payments = db.collection('payments');
+  const counters = /** @type {import('mongodb').Collection<{ _id: string, seq: number }>} */ (db.collection('counters'));
+  const { paymentStatusOf, toPaise } = await import('./model.js');
+
+  await bookings.updateMany({ groundType: { $exists: false } }, { $set: { groundType: 'FullGround' } });
+  for await (const b of bookings.find({ paymentStatus: { $exists: false } })) {
+    const received = toPaise(b.advanceAmount);
+    if (received > 0 && !(await payments.findOne({ requestId: `upgrade-booking-${b._id}` }))) {
+      const year = b.createdDate.getUTCFullYear();
+      const seq = /** @type {{ seq: number }} */ (await counters.findOneAndUpdate({ _id: `RCP:${year}` }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: 'after' })).seq;
+      await counters.updateOne({ _id: 'payments' }, { $max: { seq: 0 } }, { upsert: true });
+      const id = /** @type {{ seq: number }} */ (await counters.findOneAndUpdate({ _id: 'payments' }, { $inc: { seq: 1 } }, { returnDocument: 'after' })).seq;
+      await payments.insertOne(/** @type {any} */ ({
+        _id: id, receiptNumber: `RCP-${year}-${String(seq).padStart(4, '0')}`, bookingId: b._id, customerId: b.customerId,
+        kind: 'Advance', paymentDate: b.createdDate, amount: b.advanceAmount, paymentMode: 'Other', receivedBy: 'Not recorded',
+        notes: 'Recorded before payment tracking', requestId: `upgrade-booking-${b._id}`, createdDate: now(), createdBy: 'system',
+      })).catch((e) => { if (e?.code !== 11000) throw e; });
+    }
+    await bookings.updateOne({ _id: b._id }, { $set: { paymentStatus: paymentStatusOf(toPaise(b.totalAmount), received) } });
+  }
+  await meta.updateOne({ _id: /** @type {any} */ ('upgrade:finance-1') }, { $set: { done: true, at: now() } }, { upsert: true });
 }
 
 // ---------------- Collections, validation rules and indexes (Data/MongoSchema.cs) ----------------
@@ -169,6 +215,51 @@ const VALIDATORS = {
   ] },
 };
 
+const MONEY_POSITIVE = (/** @type {string} */ field) => ({ $expr: { $gt: [`$${field}`, 0] } });
+const FINANCE_VALIDATORS = {
+  payments: { $and: [
+    { $jsonSchema: { bsonType: 'object',
+      required: ['_id', 'receiptNumber', 'bookingId', 'customerId', 'kind', 'paymentDate', 'amount', 'paymentMode', 'receivedBy', 'requestId', 'createdDate', 'createdBy'],
+      properties: {
+        _id: { bsonType: 'int' }, receiptNumber: { bsonType: 'string', minLength: 1, maxLength: 20 },
+        bookingId: { bsonType: 'int' }, customerId: { bsonType: 'int' },
+        kind: { enum: ['Advance', 'Collection', 'Refund'] },
+        paymentDate: { bsonType: 'date' }, amount: { bsonType: 'decimal' },
+        paymentMode: { enum: ['Cash', 'Online', 'BankTransfer', 'Other'] },
+        referenceNumber: { bsonType: 'string', maxLength: 100 }, receivedBy: { bsonType: 'string', minLength: 1, maxLength: 100 },
+        notes: { bsonType: 'string', maxLength: 500 }, requestId: { bsonType: 'string', minLength: 1, maxLength: 100 },
+        isVoided: { bsonType: 'bool' }, voidedReason: { bsonType: 'string', maxLength: 200 },
+        createdDate: { bsonType: 'date' }, createdBy: { bsonType: 'string' } } } },
+    MONEY_POSITIVE('amount'),
+  ] },
+  expenseCategories: { $jsonSchema: { bsonType: 'object',
+    required: ['_id', 'name', 'defaultType', 'isActive', 'createdDate', 'createdBy'],
+    properties: {
+      _id: { bsonType: 'int' }, name: { bsonType: 'string', minLength: 1, maxLength: 60 },
+      defaultType: { enum: ['Debit', 'Credit'] }, isActive: { bsonType: 'bool' },
+      createdDate: { bsonType: 'date' }, createdBy: { bsonType: 'string' } } } },
+  financeEntries: { $and: [
+    { $jsonSchema: { bsonType: 'object',
+      required: ['_id', 'entryNumber', 'entryDate', 'categoryId', 'description', 'amount', 'transactionType', 'paymentMode', 'requestId', 'createdDate', 'createdBy'],
+      properties: {
+        _id: { bsonType: 'int' }, entryNumber: { bsonType: 'string', minLength: 1, maxLength: 20 },
+        entryDate: { bsonType: 'date' }, categoryId: { bsonType: 'int' },
+        description: { bsonType: 'string', minLength: 1, maxLength: 200 }, amount: { bsonType: 'decimal' },
+        transactionType: { enum: ['Debit', 'Credit'] }, paymentMode: { enum: ['Cash', 'Online', 'BankTransfer', 'Other'] },
+        referenceNumber: { bsonType: 'string', maxLength: 100 }, notes: { bsonType: 'string', maxLength: 500 },
+        requestId: { bsonType: 'string', minLength: 1, maxLength: 100 }, isDeleted: { bsonType: 'bool' },
+        createdDate: { bsonType: 'date' }, createdBy: { bsonType: 'string' } } } },
+    MONEY_POSITIVE('amount'),
+  ] },
+};
+
+/** Categories created the first time (the admin can add, rename and deactivate them in the app). */
+const DEFAULT_CATEGORIES = [
+  ['Electricity Bill', 'Debit'], ['Ground Maintenance', 'Debit'], ['Staff Salary', 'Debit'], ['Cleaning', 'Debit'],
+  ['Equipment Purchase', 'Debit'], ['Repair & Maintenance', 'Debit'], ['Water Bill', 'Debit'],
+  ['Other Expenses', 'Debit'], ['Other Income', 'Credit'],
+];
+
 /**
  * Creates missing collections (with the case-insensitive collation and validation rules) and indexes, and the
  * first admin when there is none. Safe to run on every cold start; existing data is never changed.
@@ -188,6 +279,12 @@ async function ensureSchema(db) {
   }
   for (const name of ['counters', 'locks', 'meta', 'appSecrets'])
     if (!existing.has(name)) await db.createCollection(name).catch((e) => { if (e?.codeName !== 'NamespaceExists') throw e; });
+  // Payments, expenses and the audit trail (docs/FINANCE_DESIGN.md §2).
+  for (const [name, validator] of Object.entries(FINANCE_VALIDATORS))
+    if (!existing.has(name))
+      await db.createCollection(name, { collation: CASE_INSENSITIVE, validator, validationLevel: 'strict', validationAction: 'error' })
+        .catch((e) => { if (e?.codeName !== 'NamespaceExists') throw e; });
+  if (!existing.has('auditLog')) await db.createCollection('auditLog').catch((e) => { if (e?.codeName !== 'NamespaceExists') throw e; });
 
   await db.collection('adminUsers').createIndexes([
     { key: { username: 1 }, name: 'ux_username', unique: true },
@@ -200,6 +297,34 @@ async function ensureSchema(db) {
     { key: { customerId: 1, startDateTime: -1 }, name: 'ix_customerId_startDateTime' },
     { key: { startDateTime: 1, endDateTime: 1, status: 1 }, name: 'ix_period_status' },
     { key: { createdDate: -1 }, name: 'ix_createdDate' }]);
+  await db.collection('payments').createIndexes([
+    { key: { receiptNumber: 1 }, name: 'ux_receiptNumber', unique: true },
+    { key: { requestId: 1 }, name: 'ux_requestId', unique: true },   // a double-click can't record a payment twice
+    { key: { bookingId: 1, paymentDate: 1 }, name: 'ix_bookingId' },
+    { key: { customerId: 1, paymentDate: 1 }, name: 'ix_customerId' },
+    { key: { paymentDate: 1, _id: 1 }, name: 'ix_paymentDate' }]);
+  await db.collection('expenseCategories').createIndexes([{ key: { name: 1 }, name: 'ux_name', unique: true }]);
+  await db.collection('financeEntries').createIndexes([
+    { key: { entryNumber: 1 }, name: 'ux_entryNumber', unique: true },
+    { key: { requestId: 1 }, name: 'ux_requestId', unique: true },
+    { key: { entryDate: 1, _id: 1 }, name: 'ix_entryDate' },
+    { key: { categoryId: 1, entryDate: 1 }, name: 'ix_categoryId' }]);
+  await db.collection('auditLog').createIndexes([{ key: { entity: 1, entityId: 1, at: 1 }, name: 'ix_entity' }, { key: { at: -1 }, name: 'ix_at' }]);
+  await db.collection('bookings').createIndexes([
+    { key: { status: 1, paymentStatus: 1 }, name: 'ix_status_paymentStatus' },
+    { key: { groundType: 1, startDateTime: 1 }, name: 'ix_groundType' }]);
+
+  const categories = db.collection('expenseCategories');
+  if (!(await categories.findOne({}))) {
+    const catCounters = /** @type {import('mongodb').Collection<{ _id: string, seq: number }>} */ (db.collection('counters'));
+    for (const [name, defaultType] of DEFAULT_CATEGORIES) {
+      const id = /** @type {{ seq: number }} */ (await catCounters.findOneAndUpdate({ _id: 'expenseCategories' }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: 'after' })).seq;
+      await categories.insertOne(/** @type {any} */ ({ _id: id, name, defaultType, isActive: true, createdDate: now(), createdBy: 'system' }))
+        .catch((e) => { if (e?.code !== 11000) throw e; });
+    }
+  }
+  await upgradeExistingBookings(db);
+
   await db.collection('locks').updateOne({ _id: /** @type {any} */ ('plot') }, { $setOnInsert: { v: 0 } }, { upsert: true });
   await db.collection('meta').updateOne({ _id: /** @type {any} */ ('schema') }, { $set: { version: 1 }, $setOnInsert: { createdAt: now() } }, { upsert: true });
 

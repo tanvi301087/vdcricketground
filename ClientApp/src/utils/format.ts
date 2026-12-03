@@ -12,9 +12,16 @@ const pad = (n: number) => String(n).padStart(2, '0');
 // en-IN grouping: 1,00,000.00
 const moneyFormat = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** ₹ 1,50,000.00 */
+/** ₹ 1,50,000.00 (negative: -₹ 5,000.00) */
 export function money(value: number): string {
-  return '₹ ' + moneyFormat.format(value);
+  return (value < 0 ? '-₹ ' : '₹ ') + moneyFormat.format(Math.abs(value));
+}
+
+/** Badge colour for a payment status (Unpaid / Partially Paid / Paid). */
+export function paymentBadgeClass(status: string): string {
+  if (status === 'Paid') return 'badge bg-success';
+  if (status === 'Partially Paid' || status === 'PartiallyPaid') return 'badge bg-warning text-dark';
+  return 'badge bg-danger';
 }
 
 /** 04 Dec 2026 */

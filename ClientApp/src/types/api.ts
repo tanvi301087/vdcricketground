@@ -95,9 +95,16 @@ export interface Booking {
   isMultiDay: boolean;
   numberOfDays: number;
   totalAmount: number;
+  /** Everything received so far (sum of the booking's payments). Same value as receivedAmount. */
   advanceAmount: number;
+  receivedAmount: number;
   remainingAmount: number;
+  /** Unpaid / Partially Paid / Paid */
   paymentStatus: string;
+  groundType: GroundType;
+  groundTypeText: string;
+  /** Names of the people who received this booking's payments, e.g. "Ramesh, Suresh". */
+  receivedBy: string | null;
   status: BookingStatus;
   notes: string | null;
   createdDate: IsoDateTime;
@@ -107,6 +114,207 @@ export interface Booking {
 export interface BookingDetails {
   booking: Booking;
   sameDay: Booking[];
+  payments: Payment[];
+}
+
+// ---------------- Payments, expenses, ledger (docs/FINANCE_DESIGN.md) ----------------
+
+export type GroundType = 'FullGround' | 'SmallGround' | 'Both';
+export const GROUND_TYPES: { value: GroundType; label: string }[] = [
+  { value: 'FullGround', label: 'Full Ground' }, { value: 'SmallGround', label: 'Small Ground' }, { value: 'Both', label: 'Both' },
+];
+export type PaymentMode = 'Cash' | 'Online' | 'BankTransfer' | 'Other';
+export const PAYMENT_MODES: { value: PaymentMode; label: string }[] = [
+  { value: 'Cash', label: 'Cash' }, { value: 'Online', label: 'Online' }, { value: 'BankTransfer', label: 'Bank Transfer' }, { value: 'Other', label: 'Other' },
+];
+export type PaymentStatusKey = 'Unpaid' | 'PartiallyPaid' | 'Paid';
+export const PAYMENT_STATUSES: { value: PaymentStatusKey; label: string }[] = [
+  { value: 'Unpaid', label: 'Unpaid' }, { value: 'PartiallyPaid', label: 'Partially Paid' }, { value: 'Paid', label: 'Paid' },
+];
+export type TransactionType = 'Debit' | 'Credit';
+
+export interface Payment {
+  id: number;
+  receiptNumber: string;
+  bookingId: number;
+  customerId: number;
+  kind: 'Advance' | 'Collection' | 'Refund';
+  paymentDate: IsoDate;
+  amount: number;
+  paymentMode: PaymentMode;
+  paymentModeText: string;
+  referenceNumber: string | null;
+  receivedBy: string;
+  notes: string | null;
+  isVoided: boolean;
+  voidedReason: string | null;
+  voidedAt: IsoDateTime | null;
+  voidedBy: string | null;
+  createdDate: IsoDateTime;
+  createdBy: string;
+  modifiedDate: IsoDateTime | null;
+  modifiedBy: string | null;
+}
+
+/** Sent to receive a payment, record a refund or correct a payment. */
+export interface PaymentInput {
+  amount: number;
+  paymentDate: IsoDate;
+  paymentMode: PaymentMode;
+  referenceNumber: string | null;
+  receivedBy: string;
+  notes: string | null;
+  /** Same id when a form is sent twice, so it can't be recorded twice. */
+  requestId?: string;
+}
+
+export interface PaymentResult {
+  booking: Booking;
+  payment: Payment;
+}
+
+export interface PendingPayment {
+  bookingId: number;
+  bookingNumber: string;
+  customerId: number;
+  customerName: string;
+  mobileNumber: string;
+  eventName: string;
+  bookingDate: IsoDateTime;
+  eventDate: IsoDateTime;
+  groundType: GroundType;
+  groundTypeText: string;
+  totalAmount: number;
+  receivedAmount: number;
+  pendingAmount: number;
+  paymentStatus: PaymentStatusKey;
+  paymentStatusText: string;
+  status: BookingStatus;
+}
+
+export interface PendingList {
+  items: PendingPayment[];
+  count: number;
+  totals: { totalAmount: number; receivedAmount: number; pendingAmount: number };
+}
+
+export interface ExpenseCategory {
+  id: number;
+  name: string;
+  defaultType: TransactionType;
+  isActive: boolean;
+  entryCount: number;
+}
+
+export interface FinanceEntry {
+  id: number;
+  entryNumber: string;
+  entryDate: IsoDate;
+  categoryId: number;
+  categoryName: string;
+  description: string;
+  amount: number;
+  transactionType: TransactionType;
+  paymentMode: PaymentMode;
+  paymentModeText: string;
+  referenceNumber: string | null;
+  notes: string | null;
+  isDeleted: boolean;
+  deletedReason: string | null;
+  deletedAt: IsoDateTime | null;
+  deletedBy: string | null;
+  createdDate: IsoDateTime;
+  createdBy: string;
+  modifiedDate: IsoDateTime | null;
+  modifiedBy: string | null;
+}
+
+export interface FinanceEntryInput {
+  entryDate: IsoDate;
+  categoryId: number;
+  description: string;
+  amount: number;
+  transactionType: TransactionType;
+  paymentMode: PaymentMode;
+  referenceNumber: string | null;
+  notes: string | null;
+  requestId?: string;
+}
+
+export interface FinanceEntryList {
+  items: FinanceEntry[];
+  count: number;
+  totals: { debit: number; credit: number; net: number };
+}
+
+export interface AuditEntry {
+  at: IsoDateTime;
+  by: string;
+  action: 'Create' | 'Update' | 'Void' | 'Delete' | 'Restore';
+  changes: { field: string; before: string; after: string }[];
+}
+
+export interface LedgerRow {
+  date: IsoDate;
+  number: string;
+  description: string;
+  category: string;
+  categoryKey: string;
+  debit: number;
+  credit: number;
+  balance: number;
+  source: 'Payment' | 'Refund' | 'Entry';
+  sourceId: number;
+  bookingId: number | null;
+  bookingNumber: string | null;
+  customerId: number | null;
+  customerName: string | null;
+  paymentMode: string;
+  receivedBy: string | null;
+}
+
+export interface Ledger {
+  openingBalance: number;
+  rows: LedgerRow[];
+  totalDebit: number;
+  totalCredit: number;
+  closingBalance: number;
+}
+
+export interface Option { value: string; label: string }
+
+export interface FinanceOptions {
+  groundTypes: Option[];
+  paymentModes: Option[];
+  paymentStatuses: Option[];
+  ledgerCategories: Option[];
+}
+
+export interface ReportColumn { key: string; label: string; type?: 'text' | 'money' | 'number' | 'date' }
+export interface ReportSection { title: string; columns: ReportColumn[]; rows: Record<string, string | number | null>[]; totals?: Record<string, string | number | null> }
+export interface FinanceReport {
+  type: 'expenses' | 'collections' | 'pending' | 'pnl';
+  title: string;
+  periodText: string;
+  filter: Record<string, string | null>;
+  summary: { label: string; value: number | string; type?: 'money' | 'number' | 'text'; tone?: 'credit' | 'debit' | 'net' }[];
+  sections: ReportSection[];
+  note?: string;
+}
+
+export interface FinanceSummary {
+  totalBookings: number;
+  bookingRevenue: number;
+  paymentsReceived: number;
+  pendingPayments: number;
+  totalExpenses: number;
+  otherIncome: number;
+  netCashFlow: number;
+  monthly: { month: number; monthName: string; income: number; expenses: number }[];
+  expenseCategories: { category: string; amount: number }[];
+  collectionTrend: { date: IsoDate; collected: number }[];
+  paymentStatus: { status: string; bookings: number }[];
+  receivedVsPending: { received: number; pending: number };
 }
 
 /** Fields sent when creating or updating a booking (matches BookingFormViewModel). */
@@ -122,6 +330,13 @@ export interface BookingInput {
   advanceAmount: number;
   status: BookingStatus;
   notes: string | null;
+  groundType: GroundType;
+  /** Who received the advance (new bookings with an advance only), when and how. */
+  paymentReceivedBy?: string | null;
+  paymentDate?: IsoDate | null;
+  paymentMode?: PaymentMode | null;
+  paymentReference?: string | null;
+  requestId?: string;
 }
 
 export interface AvailabilityBooking {
@@ -166,6 +381,7 @@ export interface Dashboard {
   todayList: Booking[];
   recentBookings: Booking[];
   upcomingList: Booking[];
+  finance: FinanceSummary;
 }
 
 export interface CalendarSlot {
@@ -257,6 +473,7 @@ export interface ReportFilter {
   month: string | null;
   customer: string | null;
   status: BookingStatus | null;
+  groundType: GroundType | null;
 }
 
 export interface CustomerSummaryRow {

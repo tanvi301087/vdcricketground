@@ -2,9 +2,12 @@
 import { collections, inTransaction, nextBookingNumber, nextId } from './db.js';
 import { addDays, dateOnly, daysBetween, fmtDate, fmtDateTime, now, parseDate, parseTime } from './dates.js';
 import { conflict, notFound, validationProblem, ValidationErrors } from './http.js';
+import { audit } from './audit.js';
 import {
-  bookingDto, clampPage, endDate, eventPeriod, MAX_EVENT_DAYS, paged, startDate, STATUSES, toDecimal128,
+  bookingDto, clampPage, endDate, eventPeriod, GROUND_TYPES, MAX_EVENT_DAYS, paged, PAYMENT_STATUS, paymentStatusOf, pickKey,
+  startDate, STATUSES, toDecimal128, toPaise,
 } from './model.js';
+import { forBooking, insertPayment, money, readPaymentFields, receivedFor, refreshBookingSummary, withReceivers } from './payments.js';
 import { containsRegex, customerIdsMatching, overlapping, withCustomers } from './query.js';
 
 export const PAGE_SIZE = 10;
@@ -21,8 +24,8 @@ export function parseStatus(/** @type {unknown} */ value) {
 
 // ---------------- Queries ----------------
 
-/** GET /api/bookings?search=&date=&status=&page= (newest event first). */
-export async function search(/** @type {{ search?: string, date?: Date | null, status?: string, page: number }} */ q) {
+/** GET /api/bookings?search=&date=&status=&groundType=&paymentStatus=&page= (newest event first). */
+export async function search(/** @type {{ search?: string, date?: Date | null, status?: string, groundType?: string, paymentStatus?: string, page: number }} */ q) {
   const { bookings } = await collections();
   /** @type {Record<string, unknown>[]} */
   const and = [];
@@ -33,12 +36,15 @@ export async function search(/** @type {{ search?: string, date?: Date | null, s
   }
   if (q.date) and.push(overlapping(dateOnly(q.date), addDays(dateOnly(q.date), 1)));
   if (q.status) and.push({ status: q.status });
+  if (q.groundType) and.push({ groundType: q.groundType });
+  if (q.paymentStatus) and.push({ paymentStatus: q.paymentStatus });
   const filter = and.length ? { $and: and } : {};
 
   const count = await bookings.countDocuments(filter);
   const page = clampPage(q.page, count, PAGE_SIZE);
   const rows = await bookings.find(filter).sort({ startDateTime: -1, _id: -1 }).skip((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).toArray();
   await withCustomers(rows);
+  await withReceivers(rows);
   return paged(rows.map((b) => bookingDto(b)), count, page, PAGE_SIZE);
 }
 
@@ -53,8 +59,9 @@ export async function get(/** @type {number} */ id) {
 export async function details(/** @type {number} */ id) {
   const booking = await get(id);
   if (!booking) throw notFound();
+  await withReceivers([booking]);
   const sameDay = (await bookingsInRange(startDate(booking), endDate(booking))).filter((b) => b._id !== booking._id);
-  return { booking: bookingDto(booking), sameDay: sameDay.map((b) => bookingDto(b)) };
+  return { booking: bookingDto(booking), sameDay: sameDay.map((b) => bookingDto(b)), payments: await forBooking(id) };
 }
 
 /** All bookings (including cancelled) that take place, even partly, between two dates (inclusive). Active first. */
@@ -154,8 +161,10 @@ function readForm(body) {
     totalAmount: moneyOrNull('totalAmount'), advanceAmount: moneyOrNull('advanceAmount'),
     status: body.status == null || body.status === '' ? 'Confirmed' : parseStatus(body.status),
     notes: body.notes == null ? null : String(body.notes),
+    groundType: pickKey(GROUND_TYPES, body.groundType),
   };
   if (form.status === undefined) bindError('status');
+  if (!form.groundType) errors.add('GroundType', 'Please select the ground type.');
 
   // [Required], [StringLength], [Range] on BookingFormViewModel
   if (form.customerId == null && !errors.items['$.customerId']) errors.add('CustomerId', 'Please select a customer.');
@@ -181,9 +190,9 @@ function readForm(body) {
  * Runs in a transaction that first writes the shared "plot" lock document, so two admins cannot book the same
  * slot at the same moment: MongoDB rejects one of the two, which then runs again and sees the other (design D7).
  */
-export async function save(/** @type {any} */ body, /** @type {number | null} */ id) {
+export async function save(/** @type {any} */ body, /** @type {number | null} */ id, /** @type {string} */ user) {
   try {
-    const booking = await inTransaction((session) => saveInTransaction(session, body, id));
+    const booking = await inTransaction((session) => saveInTransaction(session, body, id, user));
     const message = id != null
       ? `Booking ${booking.bookingNumber} updated successfully.`
       : `Booking ${booking.bookingNumber} created: ${eventPeriod(booking)}.`;
@@ -191,13 +200,13 @@ export async function save(/** @type {any} */ body, /** @type {number | null} */
   } catch (e) {
     // Unique booking number or a database rule rejected the save.
     if (/** @type {any} */ (e)?.code === 11000 || /** @type {any} */ (e)?.code === 121)
-      throw validationProblem({ '': ['Another booking was saved at the same moment. Please check availability and try again.'] });
+      throw validationProblem({ '': ['Another booking or payment was saved at the same moment. Please check and try again.'] });
     throw e;
   }
 }
 
-/** @param {import('mongodb').ClientSession} session @param {any} body @param {number | null} id */
-async function saveInTransaction(session, body, id) {
+/** @param {import('mongodb').ClientSession} session @param {any} body @param {number | null} id @param {string} user */
+async function saveInTransaction(session, body, id, user) {
   const { bookings, customers, locks } = await collections();
   // Every booking save writes this one document first, so concurrent saves can't both succeed (D7).
   await locks.updateOne({ _id: 'plot' }, { $inc: { v: 1 } }, { session });
@@ -228,8 +237,15 @@ async function saveInTransaction(session, body, id) {
     else if ((endDateTime.getTime() - startDateTime.getTime()) / DAY_MS > MAX_EVENT_DAYS)
       errors.add('EndDate', `An event cannot be longer than ${MAX_EVENT_DAYS} days.`);
   }
-  if (form.totalAmount != null && advance > form.totalAmount)
+  if (isNew && form.totalAmount != null && advance > form.totalAmount)
     errors.add('AdvanceAmount', 'Advance payment cannot be greater than the total amount.');
+  // A new booking's advance becomes its first payment record, so who received it, when and how are needed.
+  const advancePayment = isNew && advance > 0 ? readPaymentFields(body, { form: 'bookingAdvance' }) : null;
+  if (advancePayment) for (const [k, msgs] of Object.entries(advancePayment.errors.items)) if (k !== 'AdvanceAmount') msgs.forEach((m) => errors.add(k, m));
+  // An edit keeps the money already received (it changes only through payments).
+  const received = existing ? await receivedFor(existing._id, session) : 0;
+  if (existing && form.totalAmount != null && form.totalAmount < received)
+    errors.add('TotalAmount', `Total amount cannot be less than the amount already received (${money(received)}).`);
   if (form.status === 'Cancelled')
     errors.add('Status', 'Use the "Cancel Booking" button to cancel a booking.');
 
@@ -248,6 +264,7 @@ async function saveInTransaction(session, body, id) {
   if (touched.matchedCount === 0) throw validationProblem({ CustomerId: ['The selected customer does not exist.'] });
 
   const total = /** @type {number} */ (form.totalAmount);
+  const receivedNow = existing ? received : 0;   // a new booking's advance is added below as a payment
   /** @type {import('./model.js').BookingDoc} */
   const doc = {
     _id: existing?._id ?? await nextId('bookings', session),
@@ -257,23 +274,34 @@ async function saveInTransaction(session, body, id) {
     startDateTime: /** @type {Date} */ (startDateTime),
     endDateTime: /** @type {Date} */ (endDateTime),
     totalAmount: toDecimal128(total),
-    advanceAmount: toDecimal128(advance),
-    remainingAmount: toDecimal128(total - advance),   // business rule: always Total − Advance
+    advanceAmount: toDecimal128(receivedNow),            // = sum of payments
+    remainingAmount: toDecimal128(total - receivedNow),  // business rule: always Total − Received
+    paymentStatus: paymentStatusOf(total, receivedNow),
+    groundType: /** @type {string} */ (form.groundType),
     status: /** @type {string} */ (form.status),
     createdDate: existing?.createdDate ?? now(),
   };
   if (form.notes?.trim()) doc.notes = form.notes.trim();
-  if (existing) doc.modifiedDate = now();
+  if (existing) {
+    doc.modifiedDate = now();
+    doc.modifiedBy = user;
+  }
 
   if (existing) await bookings.replaceOne({ _id: doc._id }, doc, { session });
   else await bookings.insertOne(doc, { session });
+  if (advancePayment) {
+    await insertPayment(session, doc, 'Advance', advancePayment.value, user);
+    await refreshBookingSummary(session, doc);
+  }
+  if (!existing || toPaise(existing.totalAmount) !== total || existing.groundType !== doc.groundType)
+    await audit(session, { by: user, action: existing ? 'Update' : 'Create', entity: 'Booking', entityId: doc._id, before: existing ?? undefined, after: doc });
   return doc;
 }
 
 // ---------------- Cancel / complete ----------------
 
 /** POST /api/bookings/5/cancel : frees the slot and adds a dated note (with optional reason). */
-export function cancel(/** @type {number} */ id, /** @type {string | undefined} */ reason) {
+export function cancel(/** @type {number} */ id, /** @type {string | undefined} */ reason, /** @type {any} */ refundBody, /** @type {string} */ user) {
   // In a transaction: an edit of the same booking at the same moment conflicts and is re-run.
   return inTransaction(async (session) => {
     const { bookings } = await collections();
@@ -287,8 +315,24 @@ export function cancel(/** @type {number} */ id, /** @type {string | undefined} 
     booking.status = 'Cancelled';
     booking.modifiedDate = at;
     booking.notes = notes.length > 500 ? notes.slice(0, 500) : notes;
-    await bookings.replaceOne({ _id: id }, booking, { session });
-    return { data: bookingDto(booking), message: `Booking ${booking.bookingNumber} has been cancelled. The date/time is now free.` };
+    booking.modifiedBy = user;
+
+    // Optional refund of money already received (decision 3: otherwise the money stays as income).
+    let refundText = '';
+    if (refundBody && refundBody.amount != null && refundBody.amount !== '' && Number(refundBody.amount) !== 0) {
+      const { errors, value } = readPaymentFields(refundBody, { refund: true });
+      const receivedSoFar = await receivedFor(id, session);
+      if (errors.isValid && value.amount > receivedSoFar) errors.add('Amount', `A refund cannot be more than the amount received (${money(receivedSoFar)}).`);
+      if (!errors.isValid) throw validationProblem(errors.items);
+      await bookings.replaceOne({ _id: id }, booking, { session });
+      const payment = await insertPayment(session, booking, 'Refund', value, user);
+      await refreshBookingSummary(session, booking);
+      refundText = ` Refund of ${money(value.amount)} recorded (receipt ${payment.receiptNumber}).`;
+    } else {
+      await bookings.replaceOne({ _id: id }, booking, { session });
+    }
+    await audit(session, { by: user, action: 'Update', entity: 'Booking', entityId: id, before: { status: 'Active' }, after: { status: 'Cancelled', reason: reason?.trim() ?? '' } });
+    return { data: bookingDto(booking), message: `Booking ${booking.bookingNumber} has been cancelled. The date/time is now free.${refundText}` };
   });
 }
 

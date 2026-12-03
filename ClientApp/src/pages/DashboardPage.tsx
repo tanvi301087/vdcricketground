@@ -13,6 +13,21 @@ import { dayOfMonth, eventDates, eventPeriod, eventTimes, money, monthShort } fr
 // Chart.js is only needed on this page: load it separately to keep the first page load small.
 const MonthlyChart = lazy(() => import('../components/dashboard/DashboardCharts').then((m) => ({ default: m.MonthlyChart })));
 const StatusChart = lazy(() => import('../components/dashboard/DashboardCharts').then((m) => ({ default: m.StatusChart })));
+const IncomeExpenseChart = lazy(() => import('../components/dashboard/DashboardCharts').then((m) => ({ default: m.IncomeExpenseChart })));
+const ExpenseCategoryChart = lazy(() => import('../components/dashboard/DashboardCharts').then((m) => ({ default: m.ExpenseCategoryChart })));
+const CollectionTrendChart = lazy(() => import('../components/dashboard/DashboardCharts').then((m) => ({ default: m.CollectionTrendChart })));
+const PaymentStatusChart = lazy(() => import('../components/dashboard/DashboardCharts').then((m) => ({ default: m.PaymentStatusChart })));
+
+function FinanceCard({ id, to, label, value, tone = '', icon }: { id: string; to: string; label: string; value: number; tone?: string; icon: string }) {
+  return (
+    <Link to={to} className="card border-0 shadow-sm h-100 text-decoration-none text-reset" id={id}>
+      <div className="card-body py-3">
+        <div className="text-muted small text-truncate"><i className={`bi ${icon}`}></i> {label}</div>
+        <div className={`fs-5 fw-semibold text-nowrap ${tone}`}>{money(value)}</div>
+      </div>
+    </Link>
+  );
+}
 
 export function DashboardPage() {
   usePageTitle('Dashboard');
@@ -24,7 +39,8 @@ export function DashboardPage() {
 
   const today = todayIso();
   const monthly = data.monthlySummary;
-  const sum = (f: (m: MonthlySummaryRow) => number) => monthly.reduce((t, m) => t + f(m), 0);
+  const sum = (pick: (m: MonthlySummaryRow) => number) => monthly.reduce((t, m) => t + pick(m), 0);
+  const f = data.finance;
 
   return (
     <>
@@ -38,20 +54,14 @@ export function DashboardPage() {
         <div className="col-6 col-md-4 col-xl-2"><StatCard to="/bookings?status=Cancelled" icon="bi-x-circle-fill" color="secondary" value={data.cancelledBookings} label="Cancelled" /></div>
       </div>
 
-      {/* Payment summary */}
-      <div className="row g-3 mb-3">
-        <div className="col-md-4"><div className="card border-0 shadow-sm h-100"><div className="card-body">
-          <div className="text-muted small">Total Booking Amount</div>
-          <div className="fs-4 fw-semibold">{money(data.totalBookingAmount)}</div>
-        </div></div></div>
-        <div className="col-md-4"><div className="card border-0 shadow-sm h-100"><div className="card-body">
-          <div className="text-muted small">Total Advance Received</div>
-          <div className="fs-4 fw-semibold text-success">{money(data.totalAdvanceReceived)}</div>
-        </div></div></div>
-        <div className="col-md-4"><div className="card border-0 shadow-sm h-100"><div className="card-body">
-          <div className="text-muted small">Total Remaining Amount</div>
-          <div className="fs-4 fw-semibold text-danger">{money(data.totalRemainingAmount)}</div>
-        </div></div></div>
+      {/* Financial summary (all-time; pending money is never counted as cash) */}
+      <div className="row g-3 mb-3" id="financeCards">
+        <div className="col-6 col-md-4 col-xl"><FinanceCard id="finRevenue" to="/bookings" icon="bi-journal-text" label="Booking Revenue" value={f.bookingRevenue} /></div>
+        <div className="col-6 col-md-4 col-xl"><FinanceCard id="finReceived" to="/finance-reports?type=collections" icon="bi-cash-coin" label="Payments Received" value={f.paymentsReceived} tone="text-success" /></div>
+        <div className="col-6 col-md-4 col-xl"><FinanceCard id="finPending" to="/payments/pending" icon="bi-hourglass-split" label="Pending Payments" value={f.pendingPayments} tone="text-danger" /></div>
+        <div className="col-6 col-md-4 col-xl"><FinanceCard id="finExpenses" to="/expenses?type=Debit" icon="bi-receipt" label="Total Expenses" value={f.totalExpenses} tone="text-danger" /></div>
+        <div className="col-6 col-md-4 col-xl"><FinanceCard id="finOther" to="/expenses?type=Credit" icon="bi-plus-circle" label="Other Income" value={f.otherIncome} tone="text-success" /></div>
+        <div className="col-6 col-md-4 col-xl"><FinanceCard id="finNet" to="/ledger" icon="bi-wallet2" label="Net Cash Flow" value={f.netCashFlow} tone={f.netCashFlow < 0 ? 'text-danger' : 'text-success'} /></div>
       </div>
 
       {/* Charts */}
@@ -78,6 +88,51 @@ export function DashboardPage() {
                 <li className="list-group-item d-flex justify-content-between px-0"><span><span className="dot bg-warning"></span> Pending</span><strong>{data.pendingBookings}</strong></li>
                 <li className="list-group-item d-flex justify-content-between px-0"><span><span className="dot bg-success"></span> Completed</span><strong>{data.completedBookings}</strong></li>
                 <li className="list-group-item d-flex justify-content-between px-0"><span><span className="dot bg-secondary"></span> Cancelled</span><strong>{data.cancelledBookings}</strong></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Finance charts */}
+      <div className="row g-3 mb-3">
+        <div className="col-lg-8">
+          <div className="card border-0 shadow-sm h-100">
+            <div className="card-header bg-white fw-semibold"><i className="bi bi-bar-chart-line"></i> Monthly Income vs Expenses - {data.chartYear}</div>
+            <div className="card-body"><Suspense fallback={<Spinner />}><IncomeExpenseChart finance={f} /></Suspense></div>
+          </div>
+        </div>
+        <div className="col-lg-4">
+          <div className="card border-0 shadow-sm h-100">
+            <div className="card-header bg-white fw-semibold"><i className="bi bi-pie-chart"></i> Expenses by Category - {data.chartYear}</div>
+            <div className="card-body"><Suspense fallback={<Spinner />}><ExpenseCategoryChart finance={f} /></Suspense></div>
+          </div>
+        </div>
+        <div className="col-lg-8">
+          <div className="card border-0 shadow-sm h-100">
+            <div className="card-header bg-white d-flex">
+              <span className="fw-semibold"><i className="bi bi-graph-up"></i> Collections - Last 30 Days</span>
+              <Link to="/finance-reports?type=collections" className="ms-auto small">Report</Link>
+            </div>
+            <div className="card-body"><Suspense fallback={<Spinner />}><CollectionTrendChart finance={f} /></Suspense></div>
+          </div>
+        </div>
+        <div className="col-lg-4">
+          <div className="card border-0 shadow-sm h-100">
+            <div className="card-header bg-white d-flex">
+              <span className="fw-semibold"><i className="bi bi-hourglass-split"></i> Pending vs Completed Payments</span>
+              <Link to="/payments/pending" className="ms-auto small">Pending</Link>
+            </div>
+            <div className="card-body">
+              <Suspense fallback={<Spinner />}><PaymentStatusChart finance={f} /></Suspense>
+              <ul className="list-group list-group-flush mt-3 small" id="paymentStatusList">
+                {f.paymentStatus.map((s, i) => (
+                  <li key={s.status} className="list-group-item d-flex justify-content-between px-0">
+                    <span><span className={`dot ${['bg-success', 'bg-warning', 'bg-danger'][i]}`}></span> {s.status}</span><strong>{s.bookings}</strong>
+                  </li>
+                ))}
+                <li className="list-group-item d-flex justify-content-between px-0"><span>Received</span><strong className="text-success">{money(f.receivedVsPending.received)}</strong></li>
+                <li className="list-group-item d-flex justify-content-between px-0"><span>Pending</span><strong className="text-danger">{money(f.receivedVsPending.pending)}</strong></li>
               </ul>
             </div>
           </div>

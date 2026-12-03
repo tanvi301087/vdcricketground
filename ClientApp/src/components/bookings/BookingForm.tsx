@@ -2,7 +2,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Link } from 'react-router';
-import type { BookingInput, BookingStatus, LookupItem } from '../../types/api';
+import { GROUND_TYPES, PAYMENT_MODES, type BookingInput, type BookingStatus, type LookupItem, type PaymentMode, type GroundType } from '../../types/api';
+import { newRequestId } from '../../services/financeService';
 import { addDays, daysBetween, isValidIsoDate, toApiTime } from '../../utils/dates';
 import { isApiError } from '../../utils/errors';
 import { applyServerErrors } from '../../utils/forms';
@@ -13,6 +14,7 @@ import { AvailabilityPanel } from './AvailabilityPanel';
 const FIELDS = [
   'customerId', 'eventName', 'startDate', 'startTime', 'endDate', 'endTime',
   'totalAmount', 'advanceAmount', 'status', 'notes',
+  'groundType', 'paymentReceivedBy', 'paymentDate', 'paymentMode', 'paymentReference',
 ] as const;
 
 const EVENT_TYPES = [
@@ -32,7 +34,9 @@ interface BookingFormProps {
 /** Create/Edit booking form (port of Bookings/_Form.cshtml + booking-form.js). */
 export function BookingForm({ bookingId, initialValues, customers, onSubmit, submitLabel, cancelTo }: BookingFormProps) {
   const isEdit = bookingId !== null;
-  const schema = useMemo(() => bookingSchema(), []);
+  const schema = useMemo(() => bookingSchema(isEdit), [isEdit]);
+  // One id per form: if the same submit reaches the server twice, the advance is recorded only once.
+  const [requestId] = useState(newRequestId);
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const [customerFilter, setCustomerFilter] = useState('');
   const [datesChanged, setDatesChanged] = useState(false);
@@ -47,10 +51,12 @@ export function BookingForm({ bookingId, initialValues, customers, onSubmit, sub
   });
 
   // ---------- Remaining amount = Total - Advance (live) ----------
+  // On edit, "advance" holds what has been received so far (from the booking's payments; read-only here).
   const totalNum = parseFloat(total) || 0;
   const advanceNum = parseFloat(advance) || 0;
   const remaining = (totalNum - advanceNum).toFixed(2);
-  const advanceTooHigh = advanceNum > totalNum;
+  const advanceTooHigh = !isEdit && advanceNum > totalNum;
+  const totalBelowReceived = isEdit && totalNum < advanceNum;
 
   // ---------- Duration hint under the dates ----------
   let durationHint: React.ReactNode =
@@ -105,9 +111,19 @@ export function BookingForm({ bookingId, initialValues, customers, onSubmit, sub
         endDate: v.endDate,
         endTime: toApiTime(v.endTime),
         totalAmount: Number(v.totalAmount),
-        advanceAmount: v.advanceAmount.trim() === '' ? 0 : Number(v.advanceAmount),
+        advanceAmount: isEdit || v.advanceAmount.trim() === '' ? 0 : Number(v.advanceAmount),
         status: v.status,
         notes: v.notes.trim() === '' ? null : v.notes,
+        groundType: v.groundType as GroundType,
+        ...(!isEdit && Number(v.advanceAmount) > 0
+          ? {
+              paymentReceivedBy: v.paymentReceivedBy.trim(),
+              paymentDate: v.paymentDate,
+              paymentMode: v.paymentMode as PaymentMode,
+              paymentReference: v.paymentReference.trim() || null,
+            }
+          : {}),
+        requestId,
       });
     } catch (e) {
       if (isApiError(e)) {
@@ -152,7 +168,7 @@ export function BookingForm({ bookingId, initialValues, customers, onSubmit, sub
 
               <h6 className="section-title">2. Event &amp; Date</h6>
               <div className="row g-3 mb-4">
-                <div className="col-md-12">
+                <div className="col-md-8">
                   <label htmlFor="EventName" className="form-label required">Event Name / Type</label>
                   <input id="EventName" className={cls('eventName')} list="eventTypes" maxLength={100}
                     placeholder="e.g. Wedding Reception, Birthday Party" {...register('eventName')} />
@@ -160,6 +176,14 @@ export function BookingForm({ bookingId, initialValues, customers, onSubmit, sub
                     {EVENT_TYPES.map((t) => <option key={t} value={t}></option>)}
                   </datalist>
                   <FieldError message={errors.eventName?.message} />
+                </div>
+                <div className="col-md-4">
+                  <label htmlFor="GroundType" className="form-label required">Ground Type</label>
+                  <select id="GroundType" className={cls('groundType', 'form-select')} {...register('groundType')}>
+                    <option value="">-- Select ground --</option>
+                    {GROUND_TYPES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
+                  </select>
+                  <FieldError message={errors.groundType?.message} />
                 </div>
                 <div className="col-6 col-md-3">
                   <label htmlFor="StartDate" className="form-label required">Event Start Date</label>
@@ -196,22 +220,62 @@ export function BookingForm({ bookingId, initialValues, customers, onSubmit, sub
                   <input id="TotalAmount" type="number" step="0.01" min="0" className={cls('totalAmount')} {...register('totalAmount')} />
                   <FieldError message={errors.totalAmount?.message} />
                 </div>
+                {isEdit ? (
+                  <div className="col-md-4">
+                    <label htmlFor="ReceivedAmount" className="form-label">Received So Far (₹)</label>
+                    <input id="ReceivedAmount" type="text" className="form-control bg-light" readOnly value={advanceNum.toFixed(2)} />
+                    <div className="form-text">Add money with <strong>Receive Payment</strong> on the booking page.</div>
+                  </div>
+                ) : (
+                  <div className="col-md-4">
+                    <label htmlFor="AdvanceAmount" className="form-label">Advance Amount (₹)</label>
+                    <input id="AdvanceAmount" type="number" step="0.01" min="0"
+                      className={`form-control ${errors.advanceAmount || advanceTooHigh ? 'is-invalid' : ''}`} {...register('advanceAmount')} />
+                    {errors.advanceAmount ? (
+                      <FieldError message={errors.advanceAmount.message} />
+                    ) : (
+                      advanceTooHigh && <div id="advanceError" className="text-danger small">Advance payment cannot be greater than the total amount.</div>
+                    )}
+                  </div>
+                )}
                 <div className="col-md-4">
-                  <label htmlFor="AdvanceAmount" className="form-label">Advance Amount (₹)</label>
-                  <input id="AdvanceAmount" type="number" step="0.01" min="0"
-                    className={`form-control ${errors.advanceAmount || advanceTooHigh ? 'is-invalid' : ''}`} {...register('advanceAmount')} />
-                  {errors.advanceAmount ? (
-                    <FieldError message={errors.advanceAmount.message} />
-                  ) : (
-                    advanceTooHigh && <div id="advanceError" className="text-danger small">Advance payment cannot be greater than the total amount.</div>
-                  )}
-                </div>
-                <div className="col-md-4">
-                  <label htmlFor="remainingAmount" className="form-label">Remaining Amount (₹)</label>
-                  <input type="text" id="remainingAmount" className={`form-control fw-semibold bg-light ${advanceTooHigh ? 'text-danger' : ''}`}
+                  <label htmlFor="remainingAmount" className="form-label">{isEdit ? 'Pending Amount (₹)' : 'Remaining Amount (₹)'}</label>
+                  <input type="text" id="remainingAmount" className={`form-control fw-semibold bg-light ${advanceTooHigh || totalBelowReceived ? 'text-danger' : ''}`}
                     readOnly value={remaining} />
-                  <div className="form-text">Calculated automatically.</div>
+                  <div className="form-text">
+                    {totalBelowReceived ? <span className="text-danger">Total can't be less than the amount already received.</span> : 'Calculated automatically.'}
+                  </div>
                 </div>
+
+                {/* A new booking's advance is saved as its first payment record. */}
+                {!isEdit && advanceNum > 0 && (
+                  <>
+                    <div className="col-md-4">
+                      <label htmlFor="PaymentReceivedBy" className="form-label required">Payment Received By</label>
+                      <input id="PaymentReceivedBy" className={cls('paymentReceivedBy')} maxLength={100}
+                        placeholder="Name of the person who received it" {...register('paymentReceivedBy')} />
+                      <FieldError message={errors.paymentReceivedBy?.message} />
+                    </div>
+                    <div className="col-6 col-md-3">
+                      <label htmlFor="PaymentDate" className="form-label required">Payment Date</label>
+                      <input id="PaymentDate" type="date" className={cls('paymentDate')} {...register('paymentDate')} />
+                      <FieldError message={errors.paymentDate?.message} />
+                    </div>
+                    <div className="col-6 col-md-2">
+                      <label htmlFor="PaymentMode" className="form-label required">Payment Mode</label>
+                      <select id="PaymentMode" className={cls('paymentMode', 'form-select')} {...register('paymentMode')}>
+                        {PAYMENT_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+                      </select>
+                      <FieldError message={errors.paymentMode?.message} />
+                    </div>
+                    <div className="col-md-3">
+                      <label htmlFor="PaymentReference" className="form-label">Reference No. (optional)</label>
+                      <input id="PaymentReference" className={cls('paymentReference')} maxLength={100}
+                        placeholder="UPI / cheque no." {...register('paymentReference')} />
+                      <FieldError message={errors.paymentReference?.message} />
+                    </div>
+                  </>
+                )}
               </div>
 
               <h6 className="section-title">4. Status &amp; Notes</h6>

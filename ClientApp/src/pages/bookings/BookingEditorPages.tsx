@@ -36,6 +36,11 @@ export function BookingCreatePage() {
     advanceAmount: '0',
     status: 'Confirmed',
     notes: '',
+    groundType: '',   // required: the admin chooses
+    paymentReceivedBy: '',
+    paymentDate: todayIso(),
+    paymentMode: 'Cash',
+    paymentReference: '',
   };
 
   return (
@@ -88,9 +93,14 @@ export function BookingEditPage() {
     endDate: end.date,
     endTime: end.time,
     totalAmount: b.totalAmount.toFixed(2),
-    advanceAmount: b.advanceAmount.toFixed(2),
+    advanceAmount: b.receivedAmount.toFixed(2),
     status: b.status,
     notes: b.notes ?? '',
+    groundType: b.groundType,
+    paymentReceivedBy: '',
+    paymentDate: todayIso(),
+    paymentMode: 'Cash',
+    paymentReference: '',
   };
 
   return (

@@ -4,6 +4,8 @@ import { collections } from './db.js';
 import { addDays, addMonths, dateOnly, daysInMonth, fmtDate, fmtDateTime, now, parseDate, toDateJson, toJson, today, ymd } from './dates.js';
 import { bookingDtos, numberOfDays, paymentStatus, STATUSES, toPaise, toRupees } from './model.js';
 import { customerIdsMatching, overlapping, withCustomers } from './query.js';
+import { withReceivers } from './payments.js';
+import { GROUND_TYPES } from './model.js';
 
 export const REPORT_TYPES = /** @type {Record<string, string>} */ ({
   daily: 'Daily Booking Report',
@@ -16,7 +18,7 @@ export const REPORT_TYPES = /** @type {Record<string, string>} */ ({
 export const EXCEL_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /**
- * @typedef {{ type?: string, fromDate?: Date | null, toDate?: Date | null, month?: string, customer?: string, status?: string }} ReportFilter
+ * @typedef {{ type?: string, fromDate?: Date | null, toDate?: Date | null, month?: string, customer?: string, status?: string, groundType?: string }} ReportFilter
  */
 
 /** Builds a report: period rules per type, filters, totals (cancelled excluded unless filtered to Cancelled), summaries. */
@@ -53,7 +55,8 @@ export async function build(/** @type {ReportFilter} */ input) {
   const and = [overlapping(from, addDays(to, 1))];   // every event taking place (even partly) in the period
   if (f.customer?.trim()) and.push({ customerId: { $in: await customerIdsMatching(f.customer.trim()) } });
   if (f.status) and.push({ status: f.status });
-  const rows = await withCustomers(await bookings.find({ $and: and }).sort({ startDateTime: 1, _id: 1 }).toArray());
+  if (f.groundType) and.push({ groundType: f.groundType });
+  const rows = await withReceivers(await withCustomers(await bookings.find({ $and: and }).sort({ startDateTime: 1, _id: 1 }).toArray()));
 
   // Cancelled bookings are excluded from money totals (unless the admin asked for cancelled only).
   const excludeCancelled = f.status !== 'Cancelled';
@@ -104,7 +107,7 @@ export async function report(/** @type {ReportFilter} */ filter) {
       type: r.filter.type,
       fromDate: r.filter.fromDate ? toDateJson(r.filter.fromDate) : null,
       toDate: r.filter.toDate ? toDateJson(r.filter.toDate) : null,
-      month: r.filter.month ?? null, customer: r.filter.customer ?? null, status: r.filter.status ?? null,
+      month: r.filter.month ?? null, customer: r.filter.customer ?? null, status: r.filter.status ?? null, groundType: r.filter.groundType ?? null,
     },
     title: r.title, periodText: r.periodText, generatedAt: toJson(now()),
     rows: bookingDtos(r.rows), customerSummary: r.customerSummary, statusSummary: r.statusSummary,
@@ -123,7 +126,8 @@ export async function exportExcel(/** @type {ReportFilter} */ filter) {
   ws.getCell(1, 1).value = 'Party Plot Booking - ' + r.title;
   ws.getCell(1, 1).font = { bold: true, size: 14 };
   ws.getCell(2, 1).value = 'Period: ' + r.periodText +
-    (filter.customer?.trim() ? ' | Customer: ' + filter.customer : '') + (filter.status ? ' | Status: ' + filter.status : '');
+    (filter.customer?.trim() ? ' | Customer: ' + filter.customer : '') + (filter.status ? ' | Status: ' + filter.status : '') +
+    (filter.groundType ? ' | Ground: ' + GROUND_TYPES[filter.groundType] : '');
   ws.getCell(3, 1).value = 'Generated: ' + fmtDateTime(now());
 
   /** @param {number} startRow @param {string[]} headers @param {unknown[][]} data */
@@ -162,13 +166,14 @@ export async function exportExcel(/** @type {ReportFilter} */ filter) {
       r.statusSummary.map((s) => [s.status, s.count, m(s.totalAmount), m(s.advanceAmount), m(s.remainingAmount)]));
   } else {
     const isPayment = r.filter.type === 'payment';
-    const headers = ['Booking No.', 'Event Start', 'Event End', 'Days', 'Customer', 'Mobile', 'Event', 'Status', 'Total Amount', 'Advance', 'Remaining'];
+    const headers = ['Booking No.', 'Event Start', 'Event End', 'Days', 'Customer', 'Mobile', 'Event', 'Ground', 'Status', 'Total Amount', 'Received', 'Remaining', 'Received By'];
     if (isPayment) headers.push('Payment Status');
     row = writeTable(row, headers, r.rows.map((b) => {
       const total = toPaise(b.totalAmount);
       const advance = toPaise(b.advanceAmount);
       const cells = [b.bookingNumber, b.startDateTime, b.endDateTime, numberOfDays(b), b.customer?.customerName ?? '', b.customer?.mobileNumber ?? '',
-        b.eventName, b.status, m(toRupees(total)), m(toRupees(advance)), m(toRupees(toPaise(b.remainingAmount)))];
+        b.eventName, GROUND_TYPES[b.groundType ?? 'FullGround'], b.status, m(toRupees(total)), m(toRupees(advance)), m(toRupees(toPaise(b.remainingAmount))),
+        (b.receivedBy ?? []).join(', ')];
       if (isPayment) cells.push(paymentStatus(total, advance));
       return cells;
     }));
