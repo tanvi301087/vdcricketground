@@ -157,7 +157,9 @@ body { background: var(--page-bg); font-size: .95rem; }
 .multi-dot::after { content: ""; position: absolute; top: 2px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: #111827; }
 
 /* ---------- Booking form ---------- */
-.availability-card { top: 80px; }
+/* Offset for the sticky panel on large screens only. Below 1200px the card isn't sticky, and Bootstrap's
+   position: relative on .card would shift it 80px down over the Save button. */
+@media (min-width: 1200px) { .availability-card { top: 80px; } }
 #availabilityList .overlap { background: #fde2e2; }
 
 /* ---------- Reports ---------- */

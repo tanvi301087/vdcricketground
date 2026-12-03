@@ -2,7 +2,7 @@
 // and the BookingService rules), so the admin sees the same text before and after the migration.
 // The server still validates everything; these rules only give instant feedback.
 import { z } from 'zod';
-import { daysBetween, isValidIsoDate, todayIso } from '../utils/dates';
+import { daysBetween, isValidIsoDate } from '../utils/dates';
 
 /** ASP.NET's default [StringLength] message. */
 const maxLen = (label: string, max: number) => `The field ${label} must be a string with a maximum length of ${max}.`;
@@ -52,7 +52,7 @@ const MAX_AMOUNT = 999999999;
 const isNumber = (v: string) => v.trim() !== '' && Number.isFinite(Number(v));
 
 /** Form values are kept as strings (exactly what the inputs hold) and converted when sending. */
-export function bookingSchema(isEdit: boolean) {
+export function bookingSchema() {
   return z
     .object({
       customerId: z.string().min(1, 'Please select a customer.'),
@@ -84,9 +84,7 @@ export function bookingSchema(isEdit: boolean) {
     })
     .superRefine((v, ctx) => {
       // Same business rules and messages as BookingService.ValidateAsync.
-      if (!isEdit && isValidIsoDate(v.startDate) && v.startDate < todayIso())
-        ctx.addIssue({ code: 'custom', path: ['startDate'], message: 'Event start date cannot be in the past.' });
-
+      // Past dates are allowed, so older bookings can be entered.
       if (isValidIsoDate(v.startDate) && isValidIsoDate(v.endDate)) {
         if (v.endDate < v.startDate) {
           ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'Event end date cannot be before the start date.' });

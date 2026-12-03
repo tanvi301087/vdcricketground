@@ -1,6 +1,6 @@
 // @ts-check
 import { collections, inTransaction, nextBookingNumber, nextId } from './db.js';
-import { addDays, dateOnly, daysBetween, fmtDate, fmtDateTime, now, parseDate, parseTime, today } from './dates.js';
+import { addDays, dateOnly, daysBetween, fmtDate, fmtDateTime, now, parseDate, parseTime } from './dates.js';
 import { conflict, notFound, validationProblem, ValidationErrors } from './http.js';
 import {
   bookingDto, clampPage, endDate, eventPeriod, MAX_EVENT_DAYS, paged, startDate, STATUSES, toDecimal128,
@@ -219,8 +219,7 @@ async function saveInTransaction(session, body, id) {
   // Business rules (BookingService.ValidateAsync), with the same messages.
   if (form.customerId != null && !(await customers.findOne({ _id: form.customerId }, { session, projection: { _id: 1 } })))
     errors.add('CustomerId', 'The selected customer does not exist.');
-  if (isNew && form.startDate && dateOnly(form.startDate) < today())
-    errors.add('StartDate', 'Event start date cannot be in the past.');
+  // Past dates are allowed, so older bookings can be entered.
   if (form.startDate && form.endDate && dateOnly(form.endDate) < dateOnly(form.startDate))
     errors.add('EndDate', 'Event end date cannot be before the start date.');
   else if (startDateTime && endDateTime) {

@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { Link } from 'react-router';
 import type { BookingInput, BookingStatus, LookupItem } from '../../types/api';
-import { addDays, daysBetween, isValidIsoDate, todayIso, toApiTime } from '../../utils/dates';
+import { addDays, daysBetween, isValidIsoDate, toApiTime } from '../../utils/dates';
 import { isApiError } from '../../utils/errors';
 import { applyServerErrors } from '../../utils/forms';
 import { bookingSchema, type BookingValues } from '../../validations/schemas';
@@ -32,7 +32,7 @@ interface BookingFormProps {
 /** Create/Edit booking form (port of Bookings/_Form.cshtml + booking-form.js). */
 export function BookingForm({ bookingId, initialValues, customers, onSubmit, submitLabel, cancelTo }: BookingFormProps) {
   const isEdit = bookingId !== null;
-  const schema = useMemo(() => bookingSchema(isEdit), [isEdit]);
+  const schema = useMemo(() => bookingSchema(), []);
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const [customerFilter, setCustomerFilter] = useState('');
   const [datesChanged, setDatesChanged] = useState(false);
@@ -163,7 +163,7 @@ export function BookingForm({ bookingId, initialValues, customers, onSubmit, sub
                 </div>
                 <div className="col-6 col-md-3">
                   <label htmlFor="StartDate" className="form-label required">Event Start Date</label>
-                  <input id="StartDate" type="date" className={cls('startDate')} min={isEdit ? undefined : todayIso()} {...startDateField} />
+                  <input id="StartDate" type="date" className={cls('startDate')} {...startDateField} />
                   <FieldError message={errors.startDate?.message} />
                 </div>
                 <div className="col-6 col-md-3">

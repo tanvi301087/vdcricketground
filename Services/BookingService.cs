@@ -303,8 +303,7 @@ public class BookingService
         if (model.CustomerId.HasValue && !await _ctx.Customers.Find(session, c => c.Id == model.CustomerId.Value).AnyAsync())
             errors.Add(nameof(model.CustomerId), "The selected customer does not exist.");
 
-        if (isNew && model.StartDate.HasValue && model.StartDate.Value.Date < DateTime.Today)
-            errors.Add(nameof(model.StartDate), "Event start date cannot be in the past.");
+        // Past dates are allowed, so older bookings can be entered.
 
         if (model.StartDate.HasValue && model.EndDate.HasValue && model.EndDate.Value.Date < model.StartDate.Value.Date)
             errors.Add(nameof(model.EndDate), "Event end date cannot be before the start date.");

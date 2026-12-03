@@ -52,7 +52,7 @@ describe('booking schema', () => {
     customerId: '1', eventName: 'Wedding', startDate: day, startTime: '10:00', endDate: day, endTime: '14:00',
     totalAmount: '1000', advanceAmount: '0', status: 'Confirmed', notes: '',
   };
-  const check = (patch: Partial<BookingValues>, isEdit = false) => messages(bookingSchema(isEdit).safeParse({ ...valid, ...patch }));
+  const check = (patch: Partial<BookingValues>) => messages(bookingSchema().safeParse({ ...valid, ...patch }));
 
   it('accepts a valid booking', () => expect(check({})).toEqual({}));
 
@@ -89,9 +89,8 @@ describe('booking schema', () => {
     expect(check({ endDate: addDays(day, 31), endTime: '10:01' }).endDate).toBe('An event cannot be longer than 31 days.');
   });
 
-  it('blocks past start dates on create only', () => {
-    const past = addDays(todayIso(), -1);
-    expect(check({ startDate: past, endDate: past }).startDate).toBe('Event start date cannot be in the past.');
-    expect(check({ startDate: past, endDate: past }, true)).toEqual({});
+  it('allows past start dates, so older bookings can be entered', () => {
+    const past = addDays(todayIso(), -400);
+    expect(check({ startDate: past, endDate: past })).toEqual({});
   });
 });
