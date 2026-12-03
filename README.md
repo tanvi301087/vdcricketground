@@ -9,6 +9,10 @@ colour-coded availability calendar, a dashboard, and reports with Excel export a
 > The frontend was migrated from ASP.NET MVC (Razor) to React. Business logic, database and login are
 > unchanged. See `docs/MIGRATION_PLAN.md`, `docs/BACKEND_API_CHANGES.md` and `docs/MIGRATION_TEST_RESULTS.md`.
 >
+> **Hosting on Vercel:** the API also exists as a Node.js Vercel Function (`ClientApp/api/`, MongoDB Node.js
+> driver), so the React app and the API run together on Vercel with MongoDB Atlas, no .NET server needed.
+> Setup: `docs/VERCEL_MONGODB_SETUP.md`.
+>
 > The database was then moved from SQL Server to **MongoDB** with the API and the React app unchanged.
 > Design: `docs/MONGODB_MIGRATION_DESIGN.md` · moving your data and going live: `docs/MONGODB_DEPLOYMENT.md` ·
 > test results: `docs/MONGODB_TEST_RESULTS.md`.

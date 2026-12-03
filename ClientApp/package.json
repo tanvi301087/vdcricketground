@@ -11,7 +11,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck:api": "tsc -p tsconfig.api.json",
+    "serve": "node scripts/local-server.mjs",
+    "build:vercel": "tsc -b && vite build --outDir dist"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",
@@ -19,6 +22,8 @@
     "bootstrap": "^5.3.9",
     "bootstrap-icons": "^1.13.2",
     "chart.js": "^4.6.2",
+    "exceljs": "^4.4.0",
+    "mongodb": "^7.9.1",
     "react": "^19.3.1",
     "react-bootstrap": "^2.10.10",
     "react-chartjs-2": "^6.0.0",
