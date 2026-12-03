@@ -619,6 +619,13 @@ test.describe('Finance', () => {
     await page.fill('#payRef', 'UPI-123');
     await page.fill('#payReceivedBy', 'Suresh');
     await page.click('#paymentForm button[type=submit]');
+    // The dialog offers the receipt (PDF with the logo) before closing
+    await expect(page.locator('#paymentSaved')).toContainText('₹ 40,000.00');
+    const href = await page.locator('#paymentReceipt').getAttribute('href');
+    const pdf = await page.request.get(href!);
+    expect(pdf.headers()['content-type']).toBe('application/pdf');
+    expect((await pdf.body()).subarray(0, 4).toString()).toBe('%PDF');
+    await page.click('#paymentDone');
     await expect(page.locator('.alert-success')).toBeVisible();
     await expect(page.locator('#pendingTable tbody tr').first()).toContainText('₹ 60,000.00');
   });
@@ -720,6 +727,46 @@ test.describe('Finance', () => {
   });
 });
 
+
+// =================== Branding (logo) ===================
+test.describe('Branding', () => {
+  test('logo in the sidebar and the browser tab title uses the company name', async () => {
+    await page.goto('/');
+    const logo = page.locator('.sidebar-brand img.brand-logo');
+    await expect(logo).toBeVisible();
+    expect(await logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+    // Not stretched: shown with the image's own proportions
+    const ratio = await logo.evaluate((img: HTMLImageElement) => [img.clientWidth / img.clientHeight, img.naturalWidth / img.naturalHeight]);
+    expect(Math.abs(ratio[0] - ratio[1])).toBeLessThan(0.03);
+    await expect(page).toHaveTitle(/VD Cricket Ground/);
+  });
+
+  test('printed pages start with the logo letterhead', async () => {
+    await page.goto(`/reports?type=datewise&fromDate=${today}&toDate=${plus(30)}`);
+    await expect(page.locator('.print-brand')).toBeHidden();
+    await page.emulateMedia({ media: 'print' });
+    await expect(page.locator('.print-brand')).toBeVisible();
+    await expect(page.locator('.print-brand')).toContainText('VD Cricket Ground & Party Plot');
+    await page.emulateMedia({ media: 'screen' });
+  });
+
+  test('booking receipt and payment receipts are PDFs', async () => {
+    await page.goto('/bookings?search=Wedding%20Reception');
+    await page.click('tbody a[title=View]');
+    for (const link of [page.locator('#bookingReceipt'), page.locator('#paymentHistory a[title="Receipt (PDF)"]').first()]) {
+      const r = await page.request.get((await link.getAttribute('href'))!);
+      expect(r.status()).toBe(200);
+      expect(r.headers()['content-disposition']).toMatch(/^inline; filename=.*\.pdf/);
+      expect((await r.body()).length).toBeGreaterThan(20000); // includes the logo image
+    }
+  });
+
+  test('Excel exports include the logo image', async () => {
+    const r = await page.request.get(`/api/reports/export?type=datewise&fromDate=${today}&toDate=${plus(30)}`);
+    expect((await r.body()).includes(Buffer.from('xl/media/image1.png'))).toBe(true);
+  });
+});
+
 // =================== Navigation, routing, errors ===================
 test.describe('Navigation and routing', () => {
   test('sidebar highlights the current module', async () => {
@@ -808,6 +855,7 @@ test.describe('Navigation and routing', () => {
     await page.click('.modal .confirm-ok');
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByText('You have been logged out.')).toBeVisible();
+    await expect(page.locator('.login-card img.brand-logo')).toBeVisible();
     await page.goto('/customers');
     await expect(page).toHaveURL(/\/login\?returnUrl=/);
   });

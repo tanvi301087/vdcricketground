@@ -10,6 +10,8 @@ import { safeReturnUrl } from '../routes/RequireAuth';
 import { applyServerErrors } from '../utils/forms';
 import { isApiError } from '../utils/errors';
 import { loginSchema, type LoginValues } from '../validations/schemas';
+import { BrandLogo } from '../components/common/Brand';
+import { BRAND } from '../config/brand';
 
 export function LoginPage() {
   const { status, login } = useAuth();
@@ -25,7 +27,7 @@ export function LoginPage() {
   });
 
   useEffect(() => {
-    document.title = 'Admin Login - Party Plot Booking';
+    document.title = `Admin Login - ${BRAND.name}`;
   }, []);
 
   if (status === 'authenticated') return <Navigate to={returnUrl} replace />;
@@ -47,8 +49,8 @@ export function LoginPage() {
       <div className="login-card card border-0 shadow">
         <div className="card-body p-4 p-md-5">
           <div className="text-center mb-4">
-            <div className="login-logo"><i className="bi bi-balloon-heart-fill"></i></div>
-            <h1 className="h4 mb-1">Party Plot Booking</h1>
+            <BrandLogo height={150} className="login-brand mb-3" />
+            <h1 className="h5 mb-1">{BRAND.name}</h1>
             <p className="text-muted mb-0">Admin Login</p>
           </div>
 

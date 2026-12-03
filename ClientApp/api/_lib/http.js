@@ -119,13 +119,13 @@ export class Response {
     res.end(JSON.stringify(body));
   }
 
-  /** @param {Buffer} content @param {string} contentType @param {string} fileName */
-  file(content, contentType, fileName) {
+  /** @param {Buffer} content @param {string} contentType @param {string} fileName @param {boolean} [inline] open in the browser (PDF receipts) */
+  file(content, contentType, fileName, inline = false) {
     const res = this.raw;
     res.statusCode = 200;
     if (this.setCookies.length) res.setHeader('Set-Cookie', this.setCookies);
     res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Disposition', `attachment; filename=${fileName}; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+    res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename=${fileName}; filename*=UTF-8''${encodeURIComponent(fileName)}`);
     res.setHeader('Content-Length', content.length);
     res.end(content);
   }

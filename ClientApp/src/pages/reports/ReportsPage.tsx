@@ -145,7 +145,6 @@ export function ReportsPage() {
           <div className="card-body">
             <div className="d-flex flex-wrap justify-content-between align-items-start mb-3">
               <div>
-                <div className="print-only fw-semibold">Party Plot Booking</div>
                 <h2 className="h5 mb-0">{data.title}</h2>
                 <div className="text-muted small">
                   Period: {data.periodText}

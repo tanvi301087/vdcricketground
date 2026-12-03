@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Dropdown } from 'react-bootstrap';
 import { Link, Outlet, useLocation } from 'react-router';
+import { BrandLogo, PrintHeader } from '../components/common/Brand';
 import { FlashAlert } from '../components/common/Feedback';
+import { BRAND } from '../config/brand';
 import { useAuth } from '../context/AuthContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { useInstallPrompt } from '../hooks/useInstallPrompt';
@@ -30,9 +32,9 @@ export function AdminLayout() {
     <div className="app-wrapper">
       <aside className={`sidebar ${sidebarOpen ? 'show' : ''}`} id="sidebar">
         <Link className="sidebar-brand" to="/">
-          <i className="bi bi-balloon-heart-fill"></i>
+          <BrandLogo height={56} />
           <span>
-            Party Plot<small>Booking Manager</small>
+            {BRAND.shortName}<small>Booking Manager</small>
           </span>
         </Link>
         <nav className="sidebar-nav">
@@ -68,6 +70,7 @@ export function AdminLayout() {
           >
             <i className="bi bi-list fs-5"></i>
           </button>
+          <Link to="/" className="d-lg-none me-2 topbar-logo" aria-label={BRAND.name}><BrandLogo height={34} /></Link>
           <h1 className="page-title">{title}</h1>
           <div className="ms-auto d-flex align-items-center gap-3">
             <span className="text-muted small d-none d-md-inline">
@@ -94,6 +97,7 @@ export function AdminLayout() {
         </header>
 
         <main className="content">
+          <PrintHeader />
           <FlashAlert />
           <Outlet />
         </main>

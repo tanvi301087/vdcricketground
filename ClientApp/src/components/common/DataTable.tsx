@@ -62,7 +62,7 @@ export function DataTable<T>({ id, columns, rows, rowKey, searchText, initialSor
   return (
     <div className="data-table">
       {searchText && (
-        <div className="d-flex align-items-center gap-2 mb-2">
+        <div className="d-flex align-items-center gap-2 mb-2 no-print">
           <div className="input-group input-group-sm" style={{ maxWidth: 320 }}>
             <span className="input-group-text"><i className="bi bi-search"></i></span>
             <input type="search" className="form-control" placeholder="Search in results…" value={query} aria-label="Search in results"

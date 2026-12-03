@@ -167,6 +167,25 @@ server, which always has the final say.
 
 See [docs/FINANCE_DESIGN.md](docs/FINANCE_DESIGN.md) for the payments, expenses, ledger and financial reports design.
 
+## Branding (logo and company details)
+
+Everything that shows the company comes from **one folder, `ClientApp/brand/`**:
+
+| File | Used for |
+|---|---|
+| `brand.json` | Company name, short name, tagline, address, phone, email, website, GSTIN, colours |
+| `logo.png` (the file named by `logoFile`) | Sidebar, phone header, login page, print letterhead on every page, booking and payment receipts, PDF reports, Excel exports |
+
+To change the logo, replace `brand/logo.png` (PNG or JPEG; keep the same name or update `logoFile`). To show contact
+details on printouts and receipts, fill in `address`, `phone` and `email` in `brand.json`. Empty fields are left out.
+The logo is always drawn at a fixed height with its own proportions, so it is never stretched.
+The app icons (`public/pwa-*.png`, `apple-touch-icon-180x180.png`, `favicon.png`) are made from the same logo; regenerate
+them if the logo changes.
+
+Receipts (PDF, open in the browser to print or share):
+`/api/bookings/{id}/receipt` (Booking Receipt) and `/api/payments/{id}/receipt` (Advance Payment Receipt,
+Pending Payment Receipt or Refund Voucher, with the amount in words and the balance after that payment).
+
 ## 7. Booking calendar
 
 `/calendar` (month) and `/calendar/year` (12 months). Green = available, red = booked, yellow = pending
@@ -211,7 +230,7 @@ In `ClientApp`:
 |---|---|
 | `npm test` | unit + component tests (formatting, validation, form behaviour, protected routes) |
 | `npm run typecheck` / `npm run lint` | TypeScript strict check / ESLint |
-| `npm run e2e` | end-to-end suite (85 checks) against a running app |
+| `npm run e2e` | end-to-end suite (89 checks) against a running app |
 
 The end-to-end suite needs the app running on an **empty database**. It creates its own data. Install the
 browser once with `npx playwright install chromium`, then:

@@ -4,7 +4,7 @@
   "functions": {
     "api/index.js": {
       "maxDuration": 30,
-      "includeFiles": "api/_lib/fonts/**"
+      "includeFiles": "{api/_lib/fonts/**,brand/**}"
     }
   },
   "rewrites": [

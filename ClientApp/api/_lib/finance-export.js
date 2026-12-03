@@ -4,16 +4,9 @@
  * shows. PDF text uses DejaVu Sans (has ₹) and Noto Sans Gujarati for Gujarati letters (api/_lib/fonts).
  */
 import ExcelJS from 'exceljs';
-import PDFDocument from 'pdfkit';
-import { readFileSync } from 'node:fs';
 import { fmtDate, fmtDateTime, now, parseDate } from './dates.js';
-
-const FONTS = {
-  regular: readFileSync(new URL('./fonts/DejaVuSans.ttf', import.meta.url)),
-  bold: readFileSync(new URL('./fonts/DejaVuSans-Bold.ttf', import.meta.url)),
-  gujarati: readFileSync(new URL('./fonts/NotoSansGujarati.woff', import.meta.url)),
-};
-const GUJARATI = /[઀-૿]+/g;
+import { autoWidth, excelHeader } from './excel.js';
+import { createPdf, drawFooters, drawHeader, drawText, money } from './pdf.js';
 
 /**
  * @typedef {import('./finance-reports.js').Column} Column
@@ -21,7 +14,6 @@ const GUJARATI = /[઀-૿]+/g;
  *   sections: { title: string, columns: Column[], rows: Record<string, unknown>[], totals?: Record<string, unknown> }[], note?: string }} Report
  */
 
-const money = (/** @type {number} */ v) => (v < 0 ? '-₹ ' : '₹ ') + Math.abs(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dateText = (/** @type {unknown} */ v) => {
   const d = typeof v === 'string' ? parseDate(v) : null;
   return d ? fmtDate(d) : String(v ?? '');
@@ -44,11 +36,8 @@ export const fileName = (/** @type {string} */ base, /** @type {'xlsx' | 'pdf'} 
 export async function toExcel(/** @type {Report} */ r) {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Report');
-  ws.getCell(1, 1).value = 'Party Plot Booking - ' + r.title;
-  ws.getCell(1, 1).font = { bold: true, size: 14 };
-  ws.getCell(2, 1).value = 'Period: ' + r.periodText;
-  ws.getCell(3, 1).value = 'Generated: ' + fmtDateTime(now());
-  let row = 5;
+  let row = excelHeader(wb, ws, r.title, ['Period: ' + r.periodText, 'Generated: ' + fmtDateTime(now())]);
+  const bodyStart = row;
   for (const s of r.summary) {
     ws.getCell(row, 1).value = s.label;
     ws.getCell(row, 1).font = { bold: true };
@@ -86,54 +75,14 @@ export async function toExcel(/** @type {Report} */ r) {
     for (const data of section.rows) write(data, false);
     if (section.totals) write(section.totals, true);
   }
-  ws.columns.forEach((col) => {
-    let width = 10;
-    col.eachCell?.({ includeEmpty: false }, (c) => { width = Math.max(width, String(c.value instanceof Date ? 'dd-mmm-yyyy' : c.value ?? '').length + 2); });
-    col.width = Math.min(width, 50);
-  });
+  autoWidth(ws, bodyStart);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
 // ---------------- PDF ----------------
 
-/** Draws text that may mix Latin and Gujarati, cut with "…" to fit the width. Returns nothing. */
-function drawText(/** @type {PDFKit.PDFDocument} */ doc, /** @type {string} */ text, /** @type {number} */ x, /** @type {number} */ y,
-  /** @type {number} */ width, /** @type {{ bold?: boolean, align?: 'left' | 'right', size?: number }} */ o = {}) {
-  const base = o.bold ? 'bold' : 'regular';
-  doc.fontSize(o.size ?? 8);
-  /** @type {{ t: string, font: string }[]} */
-  const runs = [];
-  let last = 0;
-  for (const m of text.matchAll(GUJARATI)) {
-    if (m.index > last) runs.push({ t: text.slice(last, m.index), font: base });
-    runs.push({ t: m[0], font: 'gujarati' });
-    last = m.index + m[0].length;
-  }
-  if (last < text.length) runs.push({ t: text.slice(last), font: base });
-  const widthOf = () => runs.reduce((s, r) => s + doc.font(r.font).widthOfString(r.t), 0);
-  if (widthOf() > width) {
-    while (runs.length && widthOf() + doc.font(base).widthOfString('…') > width) {
-      const lastRun = runs[runs.length - 1];
-      lastRun.t = [...lastRun.t].slice(0, -1).join('');
-      if (!lastRun.t) runs.pop();
-    }
-    runs.push({ t: '…', font: base });
-  }
-  let cx = o.align === 'right' ? x + width - widthOf() : x;
-  for (const r of runs) {
-    doc.font(r.font).text(r.t, cx, y, { lineBreak: false });
-    cx += doc.widthOfString(r.t);
-  }
-}
-
 export function toPdf(/** @type {Report} */ r) {
-  const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 36, bufferPages: true, info: { Title: r.title } });
-  doc.registerFont('regular', FONTS.regular);
-  doc.registerFont('bold', FONTS.bold);
-  doc.registerFont('gujarati', FONTS.gujarati);
-  const chunks = /** @type {Buffer[]} */ ([]);
-  doc.on('data', (c) => chunks.push(c));
-  const done = new Promise((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
+  const { doc, done } = createPdf({ title: r.title, layout: 'landscape' });
 
   const left = doc.page.margins.left;
   const usable = doc.page.width - left - doc.page.margins.right;
@@ -142,8 +91,7 @@ export function toPdf(/** @type {Report} */ r) {
   const newPage = () => { doc.addPage(); y = doc.page.margins.top; };
   const need = (/** @type {number} */ h) => { if (y + h > bottom()) newPage(); };
 
-  drawText(doc, 'Party Plot Booking - ' + r.title, left, y, usable, { bold: true, size: 15 }); y += 22;
-  drawText(doc, `Period: ${r.periodText}     Generated: ${fmtDateTime(now())}`, left, y, usable, { size: 9 }); y += 18;
+  y = drawHeader(doc, { title: r.title, subtitle: 'Period: ' + r.periodText });
 
   // Summary as label/value pairs, three per line
   const colW = usable / 3;
@@ -160,7 +108,7 @@ export function toPdf(/** @type {Report} */ r) {
     need(50);
     drawText(doc, section.title, left, y, usable, { bold: true, size: 11 }); y += 16;
     // Column widths: money/number/date narrow, text shares the rest
-    const fixed = (/** @type {Column} */ c) => (c.type === 'money' ? 80 : c.type === 'number' ? 55 : c.type === 'date' ? 65 : 0);
+    const fixed = (/** @type {Column} */ c) => (c.type === 'money' ? 80 : c.type === 'number' ? 75 : c.type === 'date' ? 65 : 0);
     const textCols = section.columns.filter((c) => !fixed(c)).length || 1;
     const rest = Math.max(60, (usable - section.columns.reduce((s, c) => s + fixed(c), 0)) / textCols);
     const widths = section.columns.map((c) => fixed(c) || rest);
@@ -189,12 +137,7 @@ export function toPdf(/** @type {Report} */ r) {
     y += 12;
   }
 
-  // Page numbers
-  const range = doc.bufferedPageRange();
-  for (let i = 0; i < range.count; i++) {
-    doc.switchToPage(i);
-    drawText(doc, `Page ${i + 1} of ${range.count}`, left, doc.page.height - doc.page.margins.bottom - 8, usable, { size: 7, align: 'right' });
-  }
+  drawFooters(doc);
   doc.end();
-  return /** @type {Promise<Buffer>} */ (done);
+  return done;
 }

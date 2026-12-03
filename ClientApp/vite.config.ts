@@ -2,6 +2,12 @@
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { readFileSync } from 'node:fs';
+
+// Company name and colours come from the shared brand config (ClientApp/brand/brand.json).
+const brand = JSON.parse(readFileSync(new URL('./brand/brand.json', import.meta.url), 'utf8')) as {
+  name: string; shortName: string; tagline: string; colors: { navy: string };
+};
 
 // The React app is served by the ASP.NET Core app in production (same origin, cookie auth).
 // In development, Vite proxies /api to the .NET backend so cookies and CSRF work the same way.
@@ -12,6 +18,12 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       react(),
+      // index.html placeholders: %BRAND_NAME%, %BRAND_SHORT_NAME%, %BRAND_COLOR%
+      {
+        name: 'brand-html',
+        transformIndexHtml: (html: string) => html.replaceAll('%BRAND_NAME%', brand.name).replaceAll('%BRAND_SHORT_NAME%', brand.shortName)
+          .replaceAll('%BRAND_COLOR%', brand.colors.navy),
+      },
       // Installable app + offline app shell. Only the app's own files (HTML, JS, CSS, icons, fonts)
       // are cached; /api is never cached, so booking data and the login session always come live
       // from the server.
@@ -20,18 +32,18 @@ export default defineConfig(({ mode }) => {
         registerType: 'prompt',
         // Registered from React (src/components/common/PwaStatus.tsx).
         injectRegister: false,
-        includeAssets: ['favicon.svg', 'apple-touch-icon-180x180.png'],
+        includeAssets: ['favicon.png', 'apple-touch-icon-180x180.png'],
         manifest: {
           id: '/',
-          name: 'Party Plot Booking Manager',
-          short_name: 'Party Plot',
-          description: 'Manage party plot customers, bookings, calendar and reports.',
+          name: brand.name,
+          short_name: brand.shortName,
+          description: `${brand.tagline}: customers, bookings, calendar, payments and reports.`,
           start_url: '/',
           scope: '/',
           display: 'standalone',
           orientation: 'any',
           background_color: '#f4f6fb',
-          theme_color: '#1e1b4b',
+          theme_color: brand.colors.navy,
           icons: [
             { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
             { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },

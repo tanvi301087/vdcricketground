@@ -155,6 +155,9 @@ export function BookingDetailsPage() {
                 </button>
               </>
             )}
+            <a href={`/api/bookings/${id}/receipt`} target="_blank" rel="noopener" className="btn btn-outline-primary" id="bookingReceipt">
+              <i className="bi bi-file-earmark-pdf"></i> Booking Receipt
+            </a>
             <button type="button" className="btn btn-outline-secondary" onClick={() => window.print()}>
               <i className="bi bi-printer"></i> Print
             </button>
@@ -283,6 +286,9 @@ function PaymentsTable({ payments, onEdit, onVoid }: { payments: Payment[]; onEd
               <td>{p.receivedBy}</td>
               <td className={`text-end text-nowrap fw-semibold ${p.kind === 'Refund' ? 'text-danger' : ''}`}>{p.kind === 'Refund' ? '-' : ''}{money(p.amount)}</td>
               <td className="text-end text-nowrap no-print">
+                <a href={`/api/payments/${p.id}/receipt`} target="_blank" rel="noopener" className="btn btn-sm btn-link p-0 me-2" title="Receipt (PDF)">
+                  <i className="bi bi-receipt"></i>
+                </a>
                 {!p.isVoided && (
                   <>
                     <button type="button" className="btn btn-sm btn-link p-0 me-2" title="Edit payment" onClick={() => onEdit(p)}><i className="bi bi-pencil"></i></button>

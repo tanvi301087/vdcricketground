@@ -17,6 +17,7 @@ import * as expenses from './_lib/expenses.js';
 import { categoryOptions, ledger } from './_lib/ledger.js';
 import * as finance from './_lib/finance-reports.js';
 import { fileName, toExcel, toPdf } from './_lib/finance-export.js';
+import { bookingReceipt, paymentReceipt } from './_lib/receipts.js';
 import { history } from './_lib/audit.js';
 import { GROUND_TYPES, PAYMENT_MODES, PAYMENT_STATUS, pickKey } from './_lib/model.js';
 
@@ -39,7 +40,7 @@ export default async function handler(rawReq, rawRes) {
   try {
     const result = await route(req, res);
     if (result === undefined) res.send(204);
-    else if (result && typeof result === 'object' && 'file' in result) res.file(result.file, result.contentType ?? EXCEL_TYPE, result.fileName);
+    else if (result && typeof result === 'object' && 'file' in result) res.file(result.file, result.contentType ?? EXCEL_TYPE, result.fileName, result.inline === true);
     else res.send(200, result);
   } catch (error) {
     if (error instanceof HttpError) {
@@ -130,6 +131,11 @@ async function route(req, res) {
     search: req.q('search'), groundType: ground(), paymentStatus: payStatus(),
     from: parseDate(req.q('from') ?? ''), to: parseDate(req.q('to') ?? ''),
   });
+  // Receipts (PDF with the company logo): open in the browser to print, or ?download=1 to save
+  const receipt = (/** @type {{ content: Buffer, fileName: string }} */ r) =>
+    ({ file: r.content, fileName: r.fileName, contentType: 'application/pdf', inline: req.q('download') !== '1' });
+  if (is('GET', /^\/bookings\/\d+\/receipt$/)) return receipt(await bookingReceipt(/** @type {number} */ (id)));
+  if (is('GET', /^\/payments\/\d+\/receipt$/)) return receipt(await paymentReceipt(/** @type {number} */ (id)));
   if (is('GET', /^\/payments\/\d+\/history$/)) return history('Payment', /** @type {number} */ (id));
   if (is('PUT', /^\/payments\/\d+$/)) return payments.update(/** @type {number} */ (id), await req.json(), who);
   if (is('POST', /^\/payments\/\d+\/void$/)) return payments.voidPayment(/** @type {number} */ (id), await req.json(), who);

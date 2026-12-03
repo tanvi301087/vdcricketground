@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { BRAND } from '../config/brand';
 
-const APP_NAME = 'Party Plot Booking';
+const APP_NAME = BRAND.shortName;
 
 interface PageTitleValue {
   title: string;

@@ -1,7 +1,8 @@
 /* ============ Party Plot Booking - admin theme ============ */
 :root {
     --sidebar-width: 250px;
-    --sidebar-bg: #1e1b4b;
+    --sidebar-bg: #000632;   /* logo background (brand/brand.json colors.navy) */
+    --brand-gold: #f9a90f;
     --sidebar-text: #c7d2fe;
     --brand: #4f46e5;
     --page-bg: #f4f6fb;
@@ -39,6 +40,13 @@ body { background: var(--page-bg); font-size: .95rem; }
     border-bottom: 1px solid rgba(255,255,255,.08);
 }
 .sidebar-brand i { font-size: 1.8rem; color: #f472b6; }
+.sidebar-brand { padding: .85rem 1rem; }
+.sidebar-brand .brand-logo { flex-shrink: 0; }
+.sidebar-brand span { color: var(--brand-gold); }
+.sidebar-link.active { box-shadow: inset 3px 0 0 var(--brand-gold); }
+/* The logo keeps its own proportions: a fixed height, width from the image, never stretched. */
+.brand-logo { display: block; width: auto; max-width: 100%; object-fit: contain; border-radius: .35rem; }
+.topbar-logo .brand-logo { border-radius: .25rem; }
 .sidebar-brand span { font-weight: 700; font-size: 1.1rem; line-height: 1.1; }
 .sidebar-brand small { display: block; font-weight: 400; font-size: .75rem; color: var(--sidebar-text); }
 .sidebar-nav { padding: 1rem .75rem; flex-grow: 1; }
@@ -173,9 +181,10 @@ body { background: var(--page-bg); font-size: .95rem; }
 .print-only { display: none; }
 
 /* ---------- Login ---------- */
-.login-page { min-height: 100vh; display: grid; place-items: center; background: linear-gradient(135deg, #1e1b4b 0%, #4f46e5 100%); padding: 1rem; }
+.login-page { min-height: 100vh; display: grid; place-items: center; background: radial-gradient(circle at 50% 20%, #0b1660 0%, #000632 70%); padding: 1rem; }
+.login-brand { margin: 0 auto; border-radius: .75rem; box-shadow: 0 .5rem 1.5rem rgba(0,6,50,.35); }
+@media (max-width: 400px) { .login-brand { height: 120px !important; } }
 .login-card { width: 100%; max-width: 420px; border-radius: 1rem; }
-.login-logo { width: 64px; height: 64px; margin: 0 auto .75rem; border-radius: 1rem; background: #eef2ff; color: #db2777; display: grid; place-items: center; font-size: 2rem; }
 
 /* ---------- Print ---------- */
 @media print {
@@ -185,6 +194,15 @@ body { background: var(--page-bg); font-size: .95rem; }
     body { background: #fff; font-size: 11px; }
     .card { box-shadow: none !important; border: none !important; }
     .print-only { display: block; }
+    /* Letterhead on every printed page: logo + company name + contact details */
+    .print-brand { display: flex !important; align-items: center; gap: 14px; padding-bottom: 8px; margin-bottom: 12px;
+        border-bottom: 3px solid var(--brand-gold); break-inside: avoid; }
+    .print-brand .brand-logo { height: 70px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .print-brand-name { font-size: 18px; font-weight: 700; color: #000632; }
+    .print-brand-line { font-size: 11px; color: #333; }
+    .print-brand-title { margin-left: auto; text-align: right; font-size: 16px; font-weight: 700; color: #000632; }
+    .print-brand-title small { display: block; font-size: 10px; font-weight: 400; color: #555; }
+    @page { margin: 12mm; }
     .table-responsive { overflow: visible !important; }
     a { color: inherit !important; text-decoration: none !important; }
     .pay-box { border: 1px solid #999; }
@@ -194,7 +212,7 @@ body { background: var(--page-bg); font-size: .95rem; }
 .offline-bar {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 1090;
     padding: .55rem 1rem; text-align: center;
-    background: #1e1b4b; color: #fff; font-size: .9rem;
+    background: #000632; color: #fff; font-size: .9rem;
     padding-bottom: calc(.55rem + env(safe-area-inset-bottom));
 }
 .offline-bar i { margin-right: .35rem; color: #f472b6; }

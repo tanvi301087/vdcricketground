@@ -6,6 +6,7 @@ import { bookingDtos, numberOfDays, paymentStatus, STATUSES, toPaise, toRupees }
 import { customerIdsMatching, overlapping, withCustomers } from './query.js';
 import { withReceivers } from './payments.js';
 import { GROUND_TYPES } from './model.js';
+import { autoWidth, excelHeader } from './excel.js';
 
 export const REPORT_TYPES = /** @type {Record<string, string>} */ ({
   daily: 'Daily Booking Report',
@@ -123,12 +124,9 @@ export async function exportExcel(/** @type {ReportFilter} */ filter) {
   const ws = workbook.addWorksheet('Report');
   const money = '#,##0.00';
 
-  ws.getCell(1, 1).value = 'Party Plot Booking - ' + r.title;
-  ws.getCell(1, 1).font = { bold: true, size: 14 };
-  ws.getCell(2, 1).value = 'Period: ' + r.periodText +
+  const firstRow = excelHeader(workbook, ws, r.title, ['Period: ' + r.periodText +
     (filter.customer?.trim() ? ' | Customer: ' + filter.customer : '') + (filter.status ? ' | Status: ' + filter.status : '') +
-    (filter.groundType ? ' | Ground: ' + GROUND_TYPES[filter.groundType] : '');
-  ws.getCell(3, 1).value = 'Generated: ' + fmtDateTime(now());
+    (filter.groundType ? ' | Ground: ' + GROUND_TYPES[filter.groundType] : ''), 'Generated: ' + fmtDateTime(now())]);
 
   /** @param {number} startRow @param {string[]} headers @param {unknown[][]} data */
   const writeTable = (startRow, headers, data) => {
@@ -157,7 +155,7 @@ export async function exportExcel(/** @type {ReportFilter} */ filter) {
   };
   const m = (/** @type {number} */ v) => ({ money: v });
 
-  let row = 5;
+  let row = firstRow;
   if (r.filter.type === 'customer') {
     row = writeTable(row, ['Customer Name', 'Mobile', 'Bookings', 'Cancelled', 'Total Amount', 'Advance', 'Remaining'],
       r.customerSummary.map((c) => [c.customerName, c.mobileNumber, c.totalBookings, c.cancelledBookings, m(c.totalAmount), m(c.advanceAmount), m(c.remainingAmount)]));
@@ -188,11 +186,7 @@ export async function exportExcel(/** @type {ReportFilter} */ filter) {
     if (i > 0) ws.getCell(row + i, 2).numFmt = money;
   });
   if (r.totalsExcludeCancelled) ws.getCell(row + 4, 1).value = 'Note: totals exclude cancelled bookings.';
-  ws.columns.forEach((col) => {
-    let width = 10;
-    col.eachCell?.({ includeEmpty: false }, (c) => { width = Math.max(width, String(c.value ?? '').length + 2); });
-    col.width = Math.min(width, 60);
-  });
+  autoWidth(ws, firstRow, 60);
 
   const stamp = now().toISOString();
   const fileName = `${r.filter.type}-report-${stamp.slice(0, 10).replaceAll('-', '')}-${stamp.slice(11, 16).replace(':', '')}.xlsx`;

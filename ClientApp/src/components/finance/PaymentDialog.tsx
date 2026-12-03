@@ -62,6 +62,8 @@ export function PaymentDialog({ show, mode, target, payment, onHide, onSaved }: 
   const resolver = useMemo(() => zodResolver(schema(max, refund)), [max, refund]);
   const [requestId] = useState(newRequestId);
   const [formErrors, setFormErrors] = useState<string[]>([]);
+  // After a new payment or refund is saved, the dialog offers its receipt before closing.
+  const [saved, setSaved] = useState<{ result: PaymentResult; message: string | null } | null>(null);
 
   const defaults: Values = mode === 'edit' && payment
     ? {
@@ -82,7 +84,8 @@ export function PaymentDialog({ show, mode, target, payment, onHide, onSaved }: 
       const r = mode === 'receive' ? await financeService.receive(target.bookingId, input)
         : mode === 'refund' ? await financeService.refund(target.bookingId, input)
           : await financeService.updatePayment(payment!.id, input);
-      onSaved(r.data, r.message);
+      if (mode === 'edit') onSaved(r.data, r.message);
+      else setSaved({ result: r.data, message: r.message });
     } catch (e) {
       if (isApiError(e)) setFormErrors(applyServerErrors(e, setError, FIELDS));
     }
@@ -90,6 +93,24 @@ export function PaymentDialog({ show, mode, target, payment, onHide, onSaved }: 
 
   const title = mode === 'receive' ? 'Receive Payment' : mode === 'refund' ? 'Record Refund' : `Edit Payment ${payment?.receiptNumber ?? ''}`;
   const cls = (name: keyof Values, base = 'form-control') => `${base} ${errors[name] ? 'is-invalid' : ''}`;
+
+  if (saved) {
+    const p = saved.result.payment;
+    const finish = () => onSaved(saved.result, saved.message);
+    return (
+      <Modal show={show} onHide={finish} centered>
+        <Modal.Header closeButton><Modal.Title as="h5"><i className="bi bi-check-circle-fill text-success"></i> {refund ? 'Refund recorded' : 'Payment received'}</Modal.Title></Modal.Header>
+        <Modal.Body className="text-center" id="paymentSaved">
+          <div className="fs-4 fw-semibold">{money(p.amount)}</div>
+          <div className="text-muted small mb-3">Receipt {p.receiptNumber} · {target.bookingNumber} · {target.customerName}</div>
+          <a href={`/api/payments/${p.id}/receipt`} target="_blank" rel="noopener" className="btn btn-primary" id="paymentReceipt">
+            <i className="bi bi-printer"></i> Print / share receipt
+          </a>
+        </Modal.Body>
+        <Modal.Footer><Button variant="light" onClick={finish} id="paymentDone">Done</Button></Modal.Footer>
+      </Modal>
+    );
+  }
 
   return (
     <Modal show={show} onHide={onHide} centered>

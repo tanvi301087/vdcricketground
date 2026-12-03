@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Toast, ToastContainer } from 'react-bootstrap';
 import { useRegisterSW } from 'virtual:pwa-register/react';
+import { BRAND } from '../../config/brand';
 
 /** How often an open app checks the server for a new version (admins often leave it open all day). */
 const UPDATE_CHECK_MS = 60 * 60 * 1000;
@@ -56,7 +57,7 @@ export function PwaStatus() {
             <strong className="me-auto">Update available</strong>
           </Toast.Header>
           <Toast.Body>
-            <p className="mb-2">A new version of Party Plot Booking is ready. Save your work, then reload.</p>
+            <p className="mb-2">A new version of {BRAND.shortName} is ready. Save your work, then reload.</p>
             <div className="d-flex gap-2 justify-content-end">
               <Button size="sm" variant="light" onClick={() => setNeedRefresh(false)}>
                 Later
